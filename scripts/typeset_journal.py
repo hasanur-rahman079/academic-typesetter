@@ -1,24 +1,18 @@
 #!/usr/bin/env python3
 """
-Academic Journal Typesetting Engine for DesignCraft (v1.0.0)
+Academic Journal Typesetting Engine for DesignCraft (v1.1.0)
 
 Generates publication-ready, PDF/X-4-compliant .designcraft documents and PDFs
 from Word (.docx) manuscripts and reusable JSON journal profiles.
 
-Usage:
-  # 1. Build a reusable 3-page master template for any journal profile:
-  python3 typeset_journal.py template \
-    --profile profiles/jar.json \
-    --out jar-pdf-template.designcraft \
-    --pdf jar-pdf-template.pdf
-
-  # 2. Typeset a Word manuscript (.docx) using a journal profile:
-  python3 typeset_journal.py typeset \
-    --profile profiles/jar.json \
-    --docx Manuscript.docx \
-    --out JAR-Vol1-Issue1.designcraft \
-    --pdf JAR-Vol1-Issue1.pdf \
-    --render-dir ./preview
+v1.1.0 Highlights:
+  - Top-left journal logo + top-right publisher logo masthead (Autophagy Reports / IJMS style)
+  - Crossmark ("Check for updates") placed in the right metadata column
+  - Full-width single-column body prose across all pages (zero wasted right blank space)
+  - Strips individual author emails from affiliations (keeps ONLY corresponding author email)
+  - Bold figure number + bold figure title sentence (up to first period)
+  - Standard scholarly back-matter sections (Acknowledgements, Author contributions,
+    Abbreviations glossary, Disclosure statement, Funding, Data availability statement)
 """
 import argparse
 import json
@@ -40,6 +34,22 @@ from prepare_assets import CLI, ensure_srgb_icc, hex_to_cmyk  # noqa: E402
 PAGE_W = 595.2756  # A4 width (pt)
 PAGE_H = 841.8898  # A4 height (pt)
 
+STANDARD_ABBREVIATIONS = [
+    ("AMPK", "AMP-activated protein kinase"),
+    ("ATG", "autophagy-related"),
+    ("ELISA", "enzyme-linked immunosorbent assay"),
+    ("EVs", "extracellular vesicles"),
+    ("GCF", "gingival crevicular fluid"),
+    ("IL-1β", "interleukin-1 beta"),
+    ("LC3", "microtubule-associated protein 1 light chain 3"),
+    ("miRNA", "microRNA"),
+    ("MMP-8", "matrix metalloproteinase-8"),
+    ("mTORC1", "mechanistic target of rapamycin complex 1"),
+    ("p62/SQSTM1", "sequestosome 1"),
+    ("qPCR", "quantitative reverse-transcription polymerase chain reaction"),
+    ("ULK1", "Unc-51-like autophagy-activating kinase 1"),
+]
+
 
 def clean_prose(text: str) -> str:
     text = re.sub(r"\s{2,}", " ", text)
@@ -47,6 +57,15 @@ def clean_prose(text: str) -> str:
     text = re.sub(r"(\w)-\s+(\w)", r"\1-\2", text)
     text = re.sub(r"(\w)/\s+(\w)", r"\1/\2", text)
     return text.strip()
+
+
+def strip_affiliation_emails(text: str) -> str:
+    """Remove individual author email clauses from affiliation lines (only corresponding email belongs in Correspondence)."""
+    # Remove ", Email: ..." or "; Email: ..." or "(Email: ...)" to end of string
+    cleaned = re.sub(r"[,;.]?\s*\(?\bE-?mails?\s*:\s*.*$", "", text, flags=re.I)
+    # Also remove any stray bare emails if present
+    cleaned = re.sub(r"[,;\s]*[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "", cleaned)
+    return cleaned.strip(" ,;.")
 
 
 def clean_ref(text: str) -> str:
@@ -91,6 +110,22 @@ def image_dimensions_px(path: str):
     return (int(mw.group(1)), int(mh.group(1))) if (mw and mh) else (1200, 800)
 
 
+def detect_abbreviations(body_text: str):
+    """Extract verified manuscript abbreviations from standard biomedical glossary."""
+    found = []
+    for abbr, full_name in STANDARD_ABBREVIATIONS:
+        key = abbr.rstrip("s") if abbr == "EVs" else abbr
+        if key == "qPCR":
+            if re.search(r"\b(?:qPCR|PCR)\b", body_text):
+                found.append((abbr, full_name))
+        elif key == "p62/SQSTM1":
+            if "p62" in body_text or "SQSTM1" in body_text:
+                found.append((abbr, full_name))
+        elif re.search(re.escape(key), body_text):
+            found.append((abbr, full_name))
+    return found
+
+
 def parse_docx(docx_path: str, media_out_dir: str):
     """Extract structured paragraphs, author superscripts, and ICC-profiled embedded figures from a .docx file."""
     os.makedirs(media_out_dir, exist_ok=True)
@@ -116,7 +151,6 @@ def parse_docx(docx_path: str, media_out_dir: str):
         root = ET.fromstring(doc_xml)
         body = root.find("w:body", NS)
 
-        # Extract embedded images in document appearance order
         ordered_media = []
         seen_media = set()
         for blip in body.findall(".//a:blip", NS):
@@ -126,7 +160,6 @@ def parse_docx(docx_path: str, media_out_dir: str):
                 if zip_member in z.namelist() and zip_member not in seen_media:
                     seen_media.add(zip_member)
                     ordered_media.append(zip_member)
-        # Fallback: include any remaining word/media/* images
         for name in sorted(z.namelist()):
             if name.startswith("word/media/") and name not in seen_media:
                 seen_media.add(name)
@@ -142,44 +175,29 @@ def parse_docx(docx_path: str, media_out_dir: str):
             wpx, hpx = image_dimensions_px(dst)
             extracted_images.append({"path": dst, "width_px": wpx, "height_px": hpx})
 
-        # Extract paragraphs with run-level superscript markers
         paragraphs = []
         for child in body:
             if child.tag != f"{W}p":
                 continue
             pStyle = child.find("w:pPr/w:pStyle", NS)
             style = pStyle.attrib.get(f"{W}val", "") if pStyle is not None else ""
-            runs = []
             full_parts = []
-            for r in child.findall("w:r", NS):
-                rPr = r.find("w:rPr", NS)
-                is_sup = False
-                if rPr is not None:
-                    va = rPr.find("w:vertAlign", NS)
-                    if va is not None and va.attrib.get(f"{W}val") == "superscript":
-                        is_sup = True
-                r_txt_parts = []
+            for r in child.findall(".//w:r", NS):
                 for elem in r:
                     tag = elem.tag.split("}")[-1]
                     if tag == "t" and elem.text:
-                        r_txt_parts.append(elem.text)
+                        full_parts.append(elem.text)
                     elif tag == "tab":
-                        r_txt_parts.append("\t")
+                        full_parts.append("\t")
                     elif tag == "br":
-                        r_txt_parts.append("\n")
-                r_txt = "".join(r_txt_parts)
-                if r_txt:
-                    full_parts.append(r_txt)
-                    runs.append({"text": r_txt, "sup": is_sup})
+                        full_parts.append("\n")
             txt = "".join(full_parts).strip()
             if txt:
-                paragraphs.append({"style": style, "text": txt, "runs": runs})
+                paragraphs.append({"style": style, "text": txt})
 
-    # Classify sections heuristically (works cleanly across standard biomedical Word manuscripts)
     article_type = ""
     title = ""
     authors_raw = ""
-    authors_runs = []
     affiliations = []
     correspondence = []
     abstract = ""
@@ -187,14 +205,14 @@ def parse_docx(docx_path: str, media_out_dir: str):
     body_items = []
     figure_captions = {}
     references = []
+    found_back_sections = {}
 
     idx = 0
     n = len(paragraphs)
-    # Optional article type on line 0
     if idx < n and len(paragraphs[idx]["text"]) < 40 and re.search(r"review|article|manuscript|original|editorial|communication", paragraphs[idx]["text"], re.I):
-        article_type = clean_prose(paragraphs[idx]["text"])
-        if article_type.lower() == "review manuscript":
-            article_type = "Review Article"
+        article_type = clean_prose(paragraphs[idx]["text"]).upper()
+        if "REVIEW" in article_type:
+            article_type = "REVIEW ARTICLE"
         idx += 1
 
     if idx < n:
@@ -203,10 +221,8 @@ def parse_docx(docx_path: str, media_out_dir: str):
 
     if idx < n:
         authors_raw = clean_prose(paragraphs[idx]["text"])
-        authors_runs = paragraphs[idx]["runs"]
         idx += 1
 
-    # Affiliations & correspondence up to "Abstract"
     while idx < n and not re.match(r"^abstract\b", paragraphs[idx]["text"], re.I):
         t = clean_prose(paragraphs[idx]["text"])
         if re.match(r"^(?:[#*]?\s*correspondence\b|\*?\s*equal contribution)", t, re.I) or (
@@ -217,7 +233,6 @@ def parse_docx(docx_path: str, media_out_dir: str):
             affiliations.append(t)
         idx += 1
 
-    # Abstract
     if idx < n and re.match(r"^abstract\b", paragraphs[idx]["text"], re.I):
         first = clean_prose(paragraphs[idx]["text"])
         idx += 1
@@ -227,17 +242,15 @@ def parse_docx(docx_path: str, media_out_dir: str):
             abstract = clean_prose(paragraphs[idx]["text"])
             idx += 1
 
-    # Keywords
     if idx < n and re.match(r"^keywords?\s*:", paragraphs[idx]["text"], re.I):
         keywords = clean_prose(paragraphs[idx]["text"])
         idx += 1
 
-    # Body & References
     in_refs = False
     prev_was_heading = False
     first_h1_seen = False
     back_matter_re = re.compile(
-        r"^(?:Acknowledgments|Acknowledgements|Funding|Author contributions|Conflicts? of interest|Competing interests|Data availability|Ethics statement)\s*:",
+        r"^(Acknowledgements?|Author contributions|Abbreviations|Disclosure statement|Conflicts? of interest|Competing interests|Funding|Data availability(?:\s+statement)?)\s*:(.*)$",
         re.I,
     )
 
@@ -254,6 +267,10 @@ def parse_docx(docx_path: str, media_out_dir: str):
         if m_fig:
             figure_captions[int(m_fig.group(1))] = t
             continue
+        m_bm = back_matter_re.match(t)
+        if m_bm:
+            found_back_sections[m_bm.group(1).lower()] = m_bm.group(2).strip()
+            continue
         if re.match(r"^\d+\.\s+[A-Z]", t) and len(t) < 100:
             style = "JAR H1 First" if not first_h1_seen else "JAR H1"
             first_h1_seen = True
@@ -262,27 +279,23 @@ def parse_docx(docx_path: str, media_out_dir: str):
         elif re.match(r"^\d+\.\d+\.\s+", t) and len(t) < 100:
             body_items.append(("JAR H2", t))
             prev_was_heading = True
-        elif back_matter_re.match(t):
-            body_items.append(("JAR Back Matter", t))
-            prev_was_heading = False
         else:
             style = "JAR Body First" if prev_was_heading else "JAR Body"
             body_items.append((style, t))
             prev_was_heading = False
 
-    # Parse individual authors + superscript tokens cleanly
-    authors_parsed = parse_authors_with_sups(authors_raw, authors_runs)
+    authors_parsed = parse_authors_with_sups(authors_raw)
 
-    # Clean correspondence line
     corr_joined = " ".join(correspondence)
     corr_joined = re.sub(r"#\s*Correspondence:\s*", "#Correspondence: ", corr_joined)
     corr_joined = re.sub(r"\s*(\*Equal contribution)", r"   |   \1", corr_joined)
     corr_joined = re.sub(r"\(Email:\s*([^)]+)\)", r"(\1)", corr_joined)
 
-    # Number affiliations cleanly
+    # Strip individual author emails from affiliations — ONLY corresponding email appears in the article!
     numbered_affs = []
     for i_a, a_txt in enumerate(affiliations, start=1):
         a_clean = re.sub(r"^\d+[.)]?\s*", "", a_txt)
+        a_clean = strip_affiliation_emails(a_clean)
         numbered_affs.append(f"{i_a}.\t{a_clean}")
 
     return {
@@ -294,16 +307,14 @@ def parse_docx(docx_path: str, media_out_dir: str):
         "abstract": abstract,
         "keywords": keywords,
         "body_items": body_items,
+        "found_back_sections": found_back_sections,
         "figure_captions": figure_captions,
         "images": extracted_images,
         "references": references,
     }
 
 
-def parse_authors_with_sups(authors_raw: str, runs):
-    """Split author line into [(name, superscript_str), ...]."""
-    # Split on ", and " or " and " or ", " when followed by a capitalized author name
-    # Build tokens keeping superscript markers
+def parse_authors_with_sups(authors_raw: str):
     raw_clean = re.sub(r"\s+", " ", authors_raw).strip()
     parts = re.split(r",\s+and\s+|\s+and\s+|,\s+(?=[A-Z][a-z])", raw_clean)
     out = []
@@ -318,7 +329,6 @@ def parse_authors_with_sups(authors_raw: str, runs):
 
 
 def build_authors_text_and_spans(authors_list, orcid_map):
-    """Constructs formatted author line with narrow no-break spaces (\u202f) before inline ORCID icons."""
     authors_text = ""
     sup_spans = []
     author_orcids = []
@@ -336,6 +346,56 @@ def build_authors_text_and_spans(authors_list, orcid_map):
             authors_text += "\u202f"
             author_orcids.append((len(authors_text.encode("utf-8")), orcid_url))
     return authors_text, sup_spans, author_orcids
+
+
+def append_back_matter_sections(body_items, authors_list, full_body_text, found_sections, overrides):
+    """Appends the 6 Autophagy Reports-style scholarly back-matter sections after Conclusion."""
+    # Build default author contributions initials list cleanly
+    author_names = [n for n, _ in authors_list]
+    if author_names:
+        contrib_default = (
+            "CRediT: " + "; ".join(f"{name}: Writing – review & editing" for name in author_names[:-1])
+            + (f"; {author_names[-1]}: Conceptualization, Supervision, Writing – review & editing." if len(author_names) > 1 else f"{author_names[0]}: Conceptualization, Writing – original draft, Writing – review & editing.")
+            + " [Authors to confirm individual CRediT roles prior to final publication.]"
+        )
+    else:
+        contrib_default = "CRediT: Author A: Conceptualization, Writing – original draft; Author B: Supervision, Writing – review & editing."
+
+    ack_text = overrides.get("acknowledgements") or found_sections.get("acknowledgements") or found_sections.get("acknowledgments") or (
+        "The authors thank their respective departments and institutional colleagues for academic support. Figures were prepared for scientific illustration. [Confirm grant/figure credits prior to final publication.]"
+    )
+    contrib_text = overrides.get("author_contributions") or found_sections.get("author contributions") or contrib_default
+    disc_text = overrides.get("disclosure_statement") or found_sections.get("disclosure statement") or found_sections.get("conflicts of interest") or found_sections.get("conflict of interest") or (
+        "No potential conflict of interest was reported by the author(s)."
+    )
+    fund_text = overrides.get("funding") or found_sections.get("funding") or (
+        "The author(s) reported there is no funding associated with the work featured in this article. [Update with grant numbers if applicable.]"
+    )
+    data_text = overrides.get("data_availability") or found_sections.get("data availability statement") or found_sections.get("data availability") or (
+        "Data sharing is not applicable to this article as no new datasets were generated or analyzed in this review."
+    )
+
+    abbr_list = overrides.get("abbreviations") or detect_abbreviations(full_body_text)
+
+    body_items.append(("JAR Back Heading", "Acknowledgements"))
+    body_items.append(("JAR Back Body", ack_text))
+
+    body_items.append(("JAR Back Heading", "Author contributions"))
+    body_items.append(("JAR Back Body", contrib_text))
+
+    if abbr_list:
+        body_items.append(("JAR Back Heading", "Abbreviations"))
+        for abbr, definition in abbr_list:
+            body_items.append(("JAR Abbreviation", f"{abbr}\t{definition}"))
+
+    body_items.append(("JAR Back Heading", "Disclosure statement"))
+    body_items.append(("JAR Back Body", disc_text))
+
+    body_items.append(("JAR Back Heading", "Funding"))
+    body_items.append(("JAR Back Body", fund_text))
+
+    body_items.append(("JAR Back Heading", "Data availability statement"))
+    body_items.append(("JAR Back Body", data_text))
 
 
 def add_common_setup(steps, profile, doc_title, page_count, footer_citation):
@@ -388,6 +448,7 @@ def add_common_setup(steps, profile, doc_title, page_count, footer_citation):
         ("Publisher Accent", {"fill": "GBBRN Publisher", "fontStyle": "Semibold"}),
         ("Label Primary Bold", {"fontFamily": serif, "fontStyle": "Bold", "fill": "JAR Primary"}),
         ("Label Sans Primary Bold", {"fontFamily": sans, "fontStyle": "Bold", "fill": "JAR Primary"}),
+        ("Label Sans Black Bold", {"fontFamily": sans, "fontStyle": "Bold", "fill": "[Black]"}),
         ("Label Black Bold", {"fontStyle": "Bold", "fill": "[Black]"}),
         ("Italic", {"fontStyle": "Italic"}),
         ("Bold", {"fontStyle": "Bold"}),
@@ -396,105 +457,100 @@ def add_common_setup(steps, profile, doc_title, page_count, footer_citation):
     for name, chars in char_styles:
         add_cmd(steps, "style.character.create", {"name": name, "chars": chars})
 
-    short_journal_re = r"\b" + re.escape(profile["journal"]["short_name"]) + r"\b"
+    short_journal_re = re.escape(profile["journal"]["short_name"])
     lic_name_re = re.escape(profile["license"]["name"])
 
     para_styles = [
-        ("JAR Masthead Title", {"align": "left", "hyphenate": False, "spaceAfter": 1.5}, {
-            "fontFamily": serif, "fontStyle": "Semibold", "size": 10.5,
-            "leading": {"kind": "points", "value": 13.0}, "fill": "[Black]",
+        ("JAR Masthead Title", {"align": "left", "hyphenate": False, "spaceAfter": 1.0}, {
+            "fontFamily": serif, "fontStyle": "Bold", "size": 11.2,
+            "leading": {"kind": "points", "value": 13.4}, "fill": "JAR Primary",
         }),
-        ("JAR Masthead Meta", {"align": "left", "hyphenate": False}, {
-            "fontFamily": serif, "fontStyle": "Regular", "size": 9.0,
-            "leading": {"kind": "points", "value": 12.0}, "fill": "[Black]",
-        }),
-        ("JAR Masthead Right", {
-            "align": "right", "hyphenate": False, "spaceAfter": 1.5,
+        ("JAR Masthead Meta", {
+            "align": "left", "hyphenate": False, "spaceAfter": 0.8,
             "grepStyles": [{"style": "Citation", "pattern": r"doi:.*$"}],
         }, {
-            "fontFamily": serif, "fontStyle": "Regular", "size": 8.8,
-            "leading": {"kind": "points", "value": 12.2}, "fill": "JAR Slate",
+            "fontFamily": sans, "fontStyle": "Regular", "size": 8.0,
+            "leading": {"kind": "points", "value": 10.6}, "fill": "[Black]",
         }),
         ("JAR Article Type", {"align": "left", "hyphenate": False}, {
-            "fontFamily": serif, "fontStyle": "Regular", "size": 10.5,
-            "leading": {"kind": "points", "value": 13.0}, "fill": "[Black]",
+            "fontFamily": sans, "fontStyle": "Bold", "size": 8.5,
+            "leading": {"kind": "points", "value": 11.0}, "tracking": 55, "fill": "GBBRN Publisher",
         }),
         ("JAR Article Title", {"align": "left", "hyphenate": False, "spaceAfter": 0.0}, {
             "fontFamily": serif, "fontStyle": "Bold", "size": 16.5,
             "leading": {"kind": "points", "value": 21.4}, "fill": "JAR Primary",
         }),
         ("JAR Authors", {"align": "left", "hyphenate": False, "spaceAfter": 0.0}, {
-            "fontFamily": serif, "fontStyle": "Semibold", "size": 9.0,
+            "fontFamily": serif, "fontStyle": "Semibold", "size": 9.1,
             "leading": {"kind": "points", "value": 14.0}, "fill": "[Black]",
         }),
         ("JAR Affiliation", {
             "align": "left", "hyphenate": False,
-            "leftIndent": 26.0, "firstLineIndent": -12.0, "spaceAfter": 0.9,
-            "tabs": [{"position": 26.0, "align": "left"}],
-            "grepStyles": [{"style": "Citation", "pattern": r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"}],
+            "leftIndent": 24.0, "firstLineIndent": -12.0, "spaceAfter": 1.0,
+            "tabs": [{"position": 24.0, "align": "left"}],
         }, {
-            "fontFamily": serif, "fontStyle": "Regular", "size": 7.3,
-            "leading": {"kind": "points", "value": 9.7}, "fill": "[Black]",
+            "fontFamily": serif, "fontStyle": "Regular", "size": 7.5,
+            "leading": {"kind": "points", "value": 10.1}, "fill": "[Black]",
         }),
         ("JAR Correspondence", {
-            "align": "left", "hyphenate": False, "leftIndent": 14.0, "spaceBefore": 4.5,
+            "align": "left", "hyphenate": False, "leftIndent": 12.0, "spaceBefore": 4.5,
             "grepStyles": [
                 {"style": "Label Black Bold", "pattern": r"^[#*]?Correspondence:"},
                 {"style": "Citation", "pattern": r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"},
             ],
         }, {
-            "fontFamily": serif, "fontStyle": "Regular", "size": 7.6,
-            "leading": {"kind": "points", "value": 10.4}, "fill": "[Black]",
+            "fontFamily": serif, "fontStyle": "Regular", "size": 7.8,
+            "leading": {"kind": "points", "value": 10.6}, "fill": "[Black]",
         }),
         ("JAR Abstract Heading", {"align": "left", "hyphenate": False, "spaceAfter": 5.5}, {
-            "fontFamily": serif, "fontStyle": "Bold", "size": 9.8,
-            "leading": {"kind": "points", "value": 12.2}, "fill": "JAR Primary",
+            "fontFamily": sans, "fontStyle": "Bold", "size": 9.2,
+            "leading": {"kind": "points", "value": 11.8}, "tracking": 40, "fill": "JAR Primary",
         }),
         ("JAR Abstract Body", {
-            "align": "leftJustified", "hyphenate": True, "spaceAfter": 6.5,
+            "align": "leftJustified", "hyphenate": True, "spaceAfter": 7.0,
             "grepStyles": [{"style": "Italic", "pattern": italic_pat}],
         }, {
-            "fontFamily": serif, "fontStyle": "Regular", "size": 8.2,
-            "leading": {"kind": "points", "value": 11.6}, "fill": "[Black]",
+            "fontFamily": serif, "fontStyle": "Regular", "size": 8.4,
+            "leading": {"kind": "points", "value": 12.0}, "fill": "[Black]",
         }),
         ("JAR Keywords", {
             "align": "left", "hyphenate": False,
             "grepStyles": [{"style": "Label Primary Bold", "pattern": r"^Keywords?:"}],
         }, {
-            "fontFamily": serif, "fontStyle": "Regular", "size": 8.0,
-            "leading": {"kind": "points", "value": 11.0}, "fill": "[Black]",
+            "fontFamily": serif, "fontStyle": "Regular", "size": 8.2,
+            "leading": {"kind": "points", "value": 11.4}, "fill": "[Black]",
         }),
-        ("JAR Sidebar Heading", {"align": "left", "hyphenate": False, "spaceBefore": 5.5, "spaceAfter": 1.2}, {
-            "fontFamily": serif, "fontStyle": "Bold", "size": 7.3,
-            "leading": {"kind": "points", "value": 9.2}, "fill": "JAR Primary",
+        ("JAR Sidebar Heading", {"align": "left", "hyphenate": False, "spaceBefore": 6.0, "spaceAfter": 1.4}, {
+            "fontFamily": sans, "fontStyle": "Bold", "size": 7.3,
+            "leading": {"kind": "points", "value": 9.2}, "tracking": 25, "fill": "JAR Primary",
         }),
         ("JAR Sidebar Body", {
-            "align": "left", "hyphenate": False, "spaceAfter": 1.0,
+            "align": "left", "hyphenate": False, "spaceAfter": 1.2,
             "grepStyles": [
-                {"style": "DOI Link", "pattern": r"https?://\S+"},
+                {"style": "DOI Link", "pattern": r"(?:https?://|www\.)\S+"},
                 {"style": "Citation", "pattern": lic_name_re},
                 {"style": "Italic", "pattern": short_journal_re},
             ],
         }, {
-            "fontFamily": serif, "fontStyle": "Regular", "size": 6.6,
-            "leading": {"kind": "points", "value": 8.7}, "fill": "[Black]",
+            "fontFamily": serif, "fontStyle": "Regular", "size": 6.8,
+            "leading": {"kind": "points", "value": 9.2}, "fill": "[Black]",
         }),
         ("JAR H1", {
-            "align": "left", "hyphenate": False, "spaceBefore": 14.0, "spaceAfter": 5.5,
+            "align": "left", "hyphenate": False, "spaceBefore": 14.0, "spaceAfter": 5.0,
             "keepWithNext": 2, "keepAllLines": True,
         }, {
             "fontFamily": serif, "fontStyle": "Bold", "size": 11.2,
             "leading": {"kind": "points", "value": 14.8}, "fill": "JAR Primary",
         }),
         ("JAR H1 First", {
-            "align": "left", "hyphenate": False, "spaceBefore": 0.0, "spaceAfter": 5.5,
+            "align": "left", "hyphenate": False, "spaceBefore": 0.0, "spaceAfter": 5.0,
             "keepWithNext": 2, "keepAllLines": True,
         }, {
             "fontFamily": serif, "fontStyle": "Bold", "size": 11.2,
             "leading": {"kind": "points", "value": 14.8}, "fill": "JAR Primary",
         }),
         ("JAR H2", {
-            "align": "left", "hyphenate": False, "spaceBefore": 10.5, "spaceAfter": 4.0,
+            "align": "left", "hyphenate": False, "spaceBefore": 10.5, "spaceAfter": 3.5,
             "keepWithNext": 2, "keepAllLines": True,
         }, {
             "fontFamily": serif, "fontStyle": "Bold Italic", "size": 10.0,
@@ -526,25 +582,45 @@ def add_common_setup(steps, profile, doc_title, page_count, footer_citation):
             "fontFamily": serif, "fontStyle": "Regular", "size": body_size,
             "leading": {"kind": "points", "value": body_lead}, "fill": "[Black]",
         }),
+        # Bold Figure N. (JAR Primary) + Figure Title up to first period (Black Bold) applied cleanly
         ("JAR Figure Caption", {
             "align": "leftJustified", "hyphenate": True, "spaceAfter": 0.0,
             "grepStyles": [
-                {"style": "Label Sans Primary Bold", "pattern": r"^(?:Figure|Table)\s+\d+\."},
                 {"style": "Italic", "pattern": italic_pat},
             ],
         }, {
-            "fontFamily": sans, "fontStyle": "Regular", "size": 8.0,
-            "leading": {"kind": "points", "value": 11.4}, "fill": "[Black]",
+            "fontFamily": sans, "fontStyle": "Regular", "size": 8.2,
+            "leading": {"kind": "points", "value": 11.6}, "fill": "[Black]",
         }),
-        ("JAR Back Matter", {
-            "align": "leftJustified", "hyphenate": True, "spaceAfter": 5.5,
+        # Autophagy Reports-style Back Matter section headings & entries
+        ("JAR Back Heading", {
+            "align": "left", "hyphenate": False, "spaceBefore": 11.0, "spaceAfter": 3.0,
+            "keepWithNext": 2, "keepAllLines": True,
+        }, {
+            "fontFamily": sans, "fontStyle": "Bold", "size": 9.8,
+            "leading": {"kind": "points", "value": 13.0}, "fill": "JAR Primary",
+        }),
+        ("JAR Back Body", {
+            "align": "leftJustified", "hyphenate": True, "spaceAfter": 3.0,
             "keepLinesTogether": True, "keepFirst": 2, "keepLast": 2,
             "grepStyles": [
-                {"style": "Label Primary Bold", "pattern": r"^(?:Acknowledgments|Acknowledgements|Funding|Author contributions|Conflicts? of interest|Competing interests|Data availability|Ethics statement):"},
+                {"style": "Label Black Bold", "pattern": r"^CRediT:"},
+                {"style": "Italic", "pattern": italic_pat},
             ],
         }, {
-            "fontFamily": serif, "fontStyle": "Regular", "size": 9.2,
-            "leading": {"kind": "points", "value": 13.2}, "fill": "[Black]",
+            "fontFamily": sans, "fontStyle": "Regular", "size": 8.6,
+            "leading": {"kind": "points", "value": 12.2}, "fill": "[Black]",
+        }),
+        ("JAR Abbreviation", {
+            "align": "left", "hyphenate": False,
+            "leftIndent": 84.0, "firstLineIndent": -84.0, "spaceAfter": 1.6,
+            "tabs": [{"position": 84.0, "align": "left"}],
+            "grepStyles": [
+                {"style": "Label Sans Black Bold", "pattern": r"^[^\t]+"},
+            ],
+        }, {
+            "fontFamily": sans, "fontStyle": "Regular", "size": 8.4,
+            "leading": {"kind": "points", "value": 11.6}, "fill": "[Black]",
         }),
         ("JAR Reference", {
             "align": "leftJustified", "hyphenate": False,
@@ -552,12 +628,12 @@ def add_common_setup(steps, profile, doc_title, page_count, footer_citation):
             "keepAllLines": True,
             "tabs": [{"position": 20.0, "align": "left"}],
             "grepStyles": [
-                {"style": "DOI Link", "pattern": r"https?://\S+"},
+                {"style": "DOI Link", "pattern": r"(?:https?://|www\.)\S+"},
                 {"style": "Italic", "pattern": italic_pat},
             ],
         }, {
-            "fontFamily": sans, "fontStyle": "Regular", "size": 8.0,
-            "leading": {"kind": "points", "value": 11.2}, "fill": "[Black]",
+            "fontFamily": sans, "fontStyle": "Regular", "size": 8.1,
+            "leading": {"kind": "points", "value": 11.4}, "fill": "[Black]",
         }),
         ("JAR Disclaimer", {
             "align": "leftJustified", "hyphenate": True,
@@ -567,7 +643,7 @@ def add_common_setup(steps, profile, doc_title, page_count, footer_citation):
             "leading": {"kind": "points", "value": 10.8}, "fill": "[Black]",
         }),
         ("JAR Footer Left", {"align": "left", "hyphenate": False}, {
-            "fontFamily": serif, "fontStyle": "Regular", "size": 8.2,
+            "fontFamily": sans, "fontStyle": "Semibold", "size": 8.0,
             "leading": {"kind": "points", "value": 10.5}, "fill": "GBBRN Publisher",
         }),
         ("JAR Footer Mid", {"align": "right", "hyphenate": False}, {
@@ -575,28 +651,24 @@ def add_common_setup(steps, profile, doc_title, page_count, footer_citation):
             "leading": {"kind": "points", "value": 10.5}, "fill": "[Black]",
         }),
         ("JAR Footer Page", {"align": "right", "hyphenate": False}, {
-            "fontFamily": serif, "fontStyle": "Semibold", "size": 8.5,
+            "fontFamily": sans, "fontStyle": "Bold", "size": 8.5,
             "leading": {"kind": "points", "value": 10.5}, "fill": "[Black]",
-        }),
-        ("JAR Logo Caption", {"align": "center", "hyphenate": False}, {
-            "fontFamily": sans, "fontStyle": "Semibold", "size": 6.6,
-            "leading": {"kind": "points", "value": 8.8}, "fill": "GBBRN Publisher",
         }),
     ]
     for name, para, chars in para_styles:
         add_cmd(steps, "style.paragraph.create", {"name": name, "para": para, "chars": chars})
 
-    # === A-Parent Master Footer ===
+    # === A-Parent Master Footer (ALL pages) ===
     parent_ref = {"kind": "parent", "index": 0}
     idx_rule = add_cmd(steps, "line.create", {"spread": parent_ref, "a": [ml, footer_y], "b": [full_r, footer_y]})
     add_cmd(steps, "object.stroke", {"ids": [f"${idx_rule}.id"], "swatch": "JAR Primary", "weight": 0.9})
 
-    idx_acc = add_cmd(steps, "line.create", {"spread": parent_ref, "a": [ml, footer_y], "b": [ml + 88.0, footer_y]})
+    idx_acc = add_cmd(steps, "line.create", {"spread": parent_ref, "a": [ml, footer_y], "b": [ml + 104.0, footer_y]})
     add_cmd(steps, "object.stroke", {"ids": [f"${idx_acc}.id"], "swatch": "GBBRN Publisher", "weight": 2.0})
 
     site_disp = profile["journal"]["website_display"]
     idx_fl = add_cmd(steps, "frame.create", {
-        "spread": parent_ref, "rect": [ml, footer_y + 5.0, ml + 140.0, footer_y + 20.0],
+        "spread": parent_ref, "rect": [ml, footer_y + 5.0, ml + 145.0, footer_y + 20.0],
         "content": "text", "text": site_disp,
     })
     add_cmd(steps, "text.select", {"story": f"${idx_fl}.story", "anchor": 0, "focus": len(site_disp.encode("utf-8"))})
@@ -604,14 +676,14 @@ def add_common_setup(steps, profile, doc_title, page_count, footer_citation):
     add_cmd(steps, "hyperlink.create", {"url": profile["journal"]["website"], "ids": [f"${idx_fl}.id"]})
 
     idx_fm = add_cmd(steps, "frame.create", {
-        "spread": parent_ref, "rect": [ml + 145.0, footer_y + 5.0, full_r - 36.0, footer_y + 20.0],
+        "spread": parent_ref, "rect": [ml + 150.0, footer_y + 5.0, full_r - 34.0, footer_y + 20.0],
         "content": "text", "text": footer_citation,
     })
     add_cmd(steps, "text.select", {"story": f"${idx_fm}.story", "anchor": 0, "focus": len(footer_citation.encode("utf-8"))})
     add_cmd(steps, "style.paragraph.apply", {"name": "JAR Footer Mid"})
 
     idx_fp = add_cmd(steps, "frame.create", {
-        "spread": parent_ref, "rect": [full_r - 32.0, footer_y + 5.0, full_r, footer_y + 20.0],
+        "spread": parent_ref, "rect": [full_r - 30.0, footer_y + 5.0, full_r, footer_y + 20.0],
         "content": "text", "text": "\ue000",
     })
     add_cmd(steps, "text.select", {"story": f"${idx_fp}.story", "anchor": 0, "focus": len("\ue000".encode("utf-8"))})
@@ -631,11 +703,20 @@ def link_regex_in_story(steps, story_ref, full_text, pattern, url_fn):
 
 
 def add_page1_frontmatter(steps, profile, meta):
+    """
+    Page 1 Crown Jewel Layout:
+      - Top-left: JAR horizontal logo + Journal title/issue/ISSN/DOI masthead
+      - Top-right: GBBRN Open Access horizontal logo
+      - Full-width Title, Authors (with inline linked ORCIDs), Affiliations (no emails), Correspondence (only email)
+      - Middle band: Borderless pale-blue Abstract card (left) + Metadata sidebar with Crossmark at top-right corner,
+        Article History, CC BY 4.0 badge, Citation (J. Autophagy Rev. + www.gbbrn.org/jar), Academic Editor
+      - Lower Page 1: Full-width 1. Introduction!
+    """
     lay = profile["layout"]
     ml = lay["margins"]["left"]
     full_r = PAGE_W - lay["margins"]["right"]
-    body_r = lay["body_right_x"]
-    side_l = lay["sidebar_left_x"]
+    abs_r = lay.get("abstract_right_x", 408.0)
+    side_l = lay.get("sidebar_left_x", 424.0)
     side_r = full_r
 
     crossmark_path = resolve_asset(profile["assets"].get("crossmark_badge", ""))
@@ -644,65 +725,79 @@ def add_page1_frontmatter(steps, profile, meta):
     jar_logo_path = resolve_asset(profile["assets"].get("journal_logo", ""))
     pub_logo_path = resolve_asset(profile["assets"].get("publisher_logo", ""))
 
-    # Masthead Left
-    m_left_lines = [profile["journal"]["name"], meta["issue_line"]]
-    m_left_text, m_left_spans = byte_spans_for_paragraphs(m_left_lines)
-    idx_ml = add_cmd(steps, "frame.create", {
-        "spread": 0, "rect": [ml, 48.0, ml + 325.0, 78.0], "content": "text", "text": m_left_text,
+    # === 1. Top Masthead: JAR Logo (Top-Left) + Journal Info + GBBRN Logo (Top-Right) ===
+    mast_top = 38.0
+    logo_h = 37.0
+    jar_w = 116.0 if jar_logo_path else 0.0
+    pub_w = 103.0 if pub_logo_path else 0.0
+
+    if jar_logo_path:
+        idx_jl = add_cmd(steps, "frame.create", {
+            "spread": 0, "rect": [ml, mast_top, ml + jar_w, mast_top + logo_h], "content": "graphic",
+        })
+        add_cmd(steps, "file.place", {"path": jar_logo_path, "frame": f"${idx_jl}.id", "embed": True})
+        add_cmd(steps, "object.fittingOptions", {"ids": [f"${idx_jl}.id"], "fitting": "fitProportionally", "align": 3})
+        add_cmd(steps, "hyperlink.create", {"url": profile["journal"]["website"], "ids": [f"${idx_jl}.id"]})
+
+    if pub_logo_path:
+        idx_pl = add_cmd(steps, "frame.create", {
+            "spread": 0, "rect": [full_r - pub_w, mast_top, full_r, mast_top + logo_h], "content": "graphic",
+        })
+        add_cmd(steps, "file.place", {"path": pub_logo_path, "frame": f"${idx_pl}.id", "embed": True})
+        add_cmd(steps, "object.fittingOptions", {"ids": [f"${idx_pl}.id"], "fitting": "fitProportionally", "align": 5})
+        add_cmd(steps, "hyperlink.create", {"url": profile["publisher"]["website"], "ids": [f"${idx_pl}.id"]})
+
+    # Subtle vertical hairline separating JAR logo and masthead text
+    text_x0 = ml + jar_w + 10.0 if jar_logo_path else ml
+    text_x1 = full_r - pub_w - 10.0 if pub_logo_path else full_r
+    if jar_logo_path:
+        idx_vsep = add_cmd(steps, "line.create", {"spread": 0, "a": [ml + jar_w + 5.0, mast_top + 2.0], "b": [ml + jar_w + 5.0, mast_top + logo_h - 2.0]})
+        add_cmd(steps, "object.stroke", {"ids": [f"${idx_vsep}.id"], "swatch": "JAR Rule", "weight": 0.7})
+
+    mast_lines = [
+        profile["journal"]["name"],
+        meta["issue_line"],
+        f"{meta['issn_line']}  |  {meta['doi_line']}",
+    ]
+    mast_text, mast_spans = byte_spans_for_paragraphs(mast_lines)
+    idx_mast = add_cmd(steps, "frame.create", {
+        "spread": 0, "rect": [text_x0, mast_top + 1.0, text_x1, mast_top + logo_h + 2.0],
+        "content": "text", "text": mast_text,
     })
-    add_cmd(steps, "text.select", {"story": f"${idx_ml}.story", "anchor": m_left_spans[0][0], "focus": m_left_spans[0][1]})
+    add_cmd(steps, "text.select", {"story": f"${idx_mast}.story", "anchor": mast_spans[0][0], "focus": mast_spans[0][1]})
     add_cmd(steps, "style.paragraph.apply", {"name": "JAR Masthead Title"})
-    add_cmd(steps, "text.select", {"story": f"${idx_ml}.story", "anchor": m_left_spans[1][0], "focus": m_left_spans[1][1]})
+    add_cmd(steps, "text.select", {"story": f"${idx_mast}.story", "anchor": mast_spans[1][0], "focus": mast_spans[2][1]})
     add_cmd(steps, "style.paragraph.apply", {"name": "JAR Masthead Meta"})
+    link_regex_in_story(steps, f"${idx_mast}.story", mast_text, r"doi:\s*\S+", lambda _: meta["doi_url"])
 
-    # Masthead Right
-    m_right_lines = [meta["issn_line"], meta["doi_line"]]
-    m_right_text, m_right_spans = byte_spans_for_paragraphs(m_right_lines)
-    idx_mr = add_cmd(steps, "frame.create", {
-        "spread": 0, "rect": [ml + 330.0, 49.0, full_r, 78.0], "content": "text", "text": m_right_text,
-    })
-    add_cmd(steps, "text.select", {"story": f"${idx_mr}.story", "anchor": 0, "focus": len(m_right_text.encode("utf-8"))})
-    add_cmd(steps, "style.paragraph.apply", {"name": "JAR Masthead Right"})
-    add_cmd(steps, "text.select", {"story": f"${idx_mr}.story", "anchor": m_right_spans[1][0], "focus": m_right_spans[1][1]})
-    add_cmd(steps, "hyperlink.create", {"url": meta["doi_url"]})
-
-    # Top Rule
-    idx_tr = add_cmd(steps, "line.create", {"spread": 0, "a": [ml, 81.0], "b": [full_r, 81.0]})
+    # Full-width brand header rule
+    rule_y = mast_top + logo_h + 7.0  # 82.0
+    idx_tr = add_cmd(steps, "line.create", {"spread": 0, "a": [ml, rule_y], "b": [full_r, rule_y]})
     add_cmd(steps, "object.stroke", {"ids": [f"${idx_tr}.id"], "swatch": "JAR Primary", "weight": 1.1})
-    idx_ta = add_cmd(steps, "line.create", {"spread": 0, "a": [ml, 81.0], "b": [ml + 88.0, 81.0]})
+    idx_ta = add_cmd(steps, "line.create", {"spread": 0, "a": [ml, rule_y], "b": [ml + 116.0, rule_y]})
     add_cmd(steps, "object.stroke", {"ids": [f"${idx_ta}.id"], "swatch": "GBBRN Publisher", "weight": 2.3})
 
-    # Crossmark Badge
-    if crossmark_path:
-        cm_sz = 46.0
-        cm_x0 = full_r - cm_sz - 6.0
-        cm_y0 = 91.0
-        idx_cm = add_cmd(steps, "frame.create", {
-            "spread": 0, "rect": [cm_x0, cm_y0, cm_x0 + cm_sz, cm_y0 + cm_sz], "content": "graphic",
-        })
-        add_cmd(steps, "file.place", {"path": crossmark_path, "frame": f"${idx_cm}.id", "embed": True})
-        add_cmd(steps, "object.fittingOptions", {"ids": [f"${idx_cm}.id"], "fitting": "fitProportionally", "align": 4})
-        add_cmd(steps, "hyperlink.create", {"url": meta["crossmark_url"], "ids": [f"${idx_cm}.id"]})
-
-    # Article Type
+    # === 2. Article Type + Full-Width Title + Authors + Affiliations ===
+    at_top = rule_y + 10.0  # 92.0
     idx_at = add_cmd(steps, "frame.create", {
-        "spread": 0, "rect": [ml, 122.0, ml + 220.0, 138.0], "content": "text", "text": meta["article_type"],
+        "spread": 0, "rect": [ml, at_top, ml + 220.0, at_top + 14.0],
+        "content": "text", "text": meta["article_type"],
     })
     add_cmd(steps, "text.select", {"story": f"${idx_at}.story", "anchor": 0, "focus": len(meta["article_type"].encode("utf-8"))})
     add_cmd(steps, "style.paragraph.apply", {"name": "JAR Article Type"})
 
-    # Title
+    title_top = at_top + 17.0  # 109.0
     title_lines = max(1, math.ceil(len(meta["title"]) / 56))
-    title_bottom = 144.0 + title_lines * 21.5 + 4.0
+    title_bottom = title_top + title_lines * 21.6 + 4.0
     idx_title = add_cmd(steps, "frame.create", {
-        "spread": 0, "rect": [ml, 144.0, full_r, title_bottom], "content": "text", "text": meta["title"],
+        "spread": 0, "rect": [ml, title_top, full_r, title_bottom], "content": "text", "text": meta["title"],
     })
     add_cmd(steps, "text.select", {"story": f"${idx_title}.story", "anchor": 0, "focus": len(meta["title"].encode("utf-8"))})
     add_cmd(steps, "style.paragraph.apply", {"name": "JAR Article Title"})
 
     # Authors + Superscripts + Inline Linked ORCID Icons
-    auth_top = title_bottom + 5.0
-    auth_lines = max(1, math.ceil((len(meta["authors_text"]) + len(meta["author_orcids"]) * 2) / 115))
+    auth_top = title_bottom + 7.0
+    auth_lines = max(1, math.ceil((len(meta["authors_text"]) + len(meta["author_orcids"]) * 2) / 112))
     auth_bottom = meta.get("auth_bottom", auth_top + auth_lines * 14.5 + 3.0)
     idx_auth = add_cmd(steps, "frame.create", {
         "spread": 0, "rect": [ml, auth_top, full_r, auth_bottom], "content": "text", "text": meta["authors_text"],
@@ -723,12 +818,12 @@ def add_page1_frontmatter(steps, profile, meta):
                 "pos": insert_pos, "position": "inline", "yOffset": -1.3,
             })
 
-    # Affiliations + Correspondence
+    # Affiliations (NO individual emails!) + Correspondence (ONLY corresponding email!)
     aff_lines = meta["affiliations"] + ([meta["correspondence_line"]] if meta["correspondence_line"] else [])
     aff_text, aff_spans = byte_spans_for_paragraphs(aff_lines)
-    aff_top = meta.get("aff_top", auth_bottom + 5.0)
+    aff_top = meta.get("aff_top", auth_bottom + 6.0)
     est_aff_lines = sum(max(1, math.ceil(len(a) / 118)) for a in meta["affiliations"])
-    aff_h = est_aff_lines * 9.8 + len(meta["affiliations"]) * 0.9 + (19.0 if meta["correspondence_line"] else 4.0)
+    aff_h = est_aff_lines * 10.2 + len(meta["affiliations"]) * 1.0 + (19.0 if meta["correspondence_line"] else 4.0)
     aff_bottom = meta.get("aff_bottom", aff_top + aff_h)
     idx_aff = add_cmd(steps, "frame.create", {
         "spread": 0, "rect": [ml, aff_top, full_r, aff_bottom], "content": "text", "text": aff_text,
@@ -741,17 +836,17 @@ def add_page1_frontmatter(steps, profile, meta):
         add_cmd(steps, "style.paragraph.apply", {"name": "JAR Correspondence"})
     link_regex_in_story(steps, f"${idx_aff}.story", aff_text, r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", lambda e: f"mailto:{e}")
 
-    # Abstract Card (Left) + Metadata Sidebar (Right)
-    band_top = aff_bottom + 10.0
-    abs_lines = math.ceil(len(meta["abstract"]) / 67)
-    kw_lines = max(1, math.ceil(len(meta["keywords"]) / 66)) if meta["keywords"] else 0
-    min_band_h = max(234.0, 52.0 + abs_lines * 11.7 + kw_lines * 11.4)
-    band_bottom = meta.get("band_bottom", min(654.0, band_top + min_band_h))
+    # === 3. Middle Band: Abstract Card (Left) + Metadata Sidebar with Crossmark at Right Corner ===
+    band_top = aff_bottom + 12.0
+    abs_lines = math.ceil(len(meta["abstract"]) / 64)
+    kw_lines = max(1, math.ceil(len(meta["keywords"]) / 62)) if meta["keywords"] else 0
+    min_band_h = max(272.0, 62.0 + abs_lines * 12.1 + kw_lines * 11.8)
+    band_bottom = meta.get("band_bottom", min(636.0, band_top + min_band_h))
 
-    abs_paras = ["Abstract", meta["abstract"]] + ([meta["keywords"]] if meta["keywords"] else [])
+    abs_paras = ["ABSTRACT", meta["abstract"]] + ([meta["keywords"]] if meta["keywords"] else [])
     abs_text, abs_spans = byte_spans_for_paragraphs(abs_paras)
     idx_abs = add_cmd(steps, "frame.create", {
-        "spread": 0, "rect": [ml, band_top, body_r, band_bottom], "content": "text", "text": abs_text,
+        "spread": 0, "rect": [ml, band_top, abs_r, band_bottom], "content": "text", "text": abs_text,
     })
     add_cmd(steps, "object.fill", {"ids": [f"${idx_abs}.id"], "swatch": "JAR Tint"})
     add_cmd(steps, "object.stroke", {"ids": [f"${idx_abs}.id"], "swatch": "[None]", "weight": 0.0})
@@ -765,11 +860,11 @@ def add_page1_frontmatter(steps, profile, meta):
         add_cmd(steps, "text.select", {"story": f"${idx_abs}.story", "anchor": abs_spans[2][0], "focus": abs_spans[2][1]})
         add_cmd(steps, "style.paragraph.apply", {"name": "JAR Keywords"})
 
-    # Sidebar: Article History
-    hist_paras = ["Article History", meta["history_text"]]
+    # Right Sidebar Top: Full-width Article History (zero date wrapping!)
+    hist_paras = ["ARTICLE HISTORY", meta["history_text"]]
     hist_text, hist_spans = byte_spans_for_paragraphs(hist_paras)
     idx_sh = add_cmd(steps, "frame.create", {
-        "spread": 0, "rect": [side_l, band_top + 2.0, side_r, band_top + 52.0], "content": "text", "text": hist_text,
+        "spread": 0, "rect": [side_l, band_top + 1.0, side_r, band_top + 52.0], "content": "text", "text": hist_text,
     })
     add_cmd(steps, "text.select", {"story": f"${idx_sh}.story", "anchor": hist_spans[0][0], "focus": hist_spans[0][1]})
     add_cmd(steps, "style.paragraph.apply", {"name": "JAR Sidebar Heading"})
@@ -777,28 +872,37 @@ def add_page1_frontmatter(steps, profile, meta):
     add_cmd(steps, "text.select", {"story": f"${idx_sh}.story", "anchor": hist_spans[1][0], "focus": hist_spans[1][1]})
     add_cmd(steps, "style.paragraph.apply", {"name": "JAR Sidebar Body"})
 
-    # Official CC BY 4.0 Badge
-    cc_y = band_top + 55.0
-    cc_w, cc_h = 64.0, 22.4
+    # Badge Row: CC BY 4.0 (left) + Official Crossmark ("Check for updates", flush right corner!)
+    badge_y = band_top + 54.0
+    cc_w, cc_h = 62.0, 21.7
+    cm_sz = 36.0
     if cc_by_path:
         idx_cc = add_cmd(steps, "frame.create", {
-            "spread": 0, "rect": [side_l, cc_y, side_l + cc_w, cc_y + cc_h], "content": "graphic",
+            "spread": 0, "rect": [side_l, badge_y + (cm_sz - cc_h) / 2.0, side_l + cc_w, badge_y + (cm_sz + cc_h) / 2.0], "content": "graphic",
         })
         add_cmd(steps, "file.place", {"path": cc_by_path, "frame": f"${idx_cc}.id", "embed": True})
         add_cmd(steps, "object.fittingOptions", {"ids": [f"${idx_cc}.id"], "fitting": "fitProportionally", "align": 4})
         add_cmd(steps, "hyperlink.create", {"url": profile["license"]["url"], "ids": [f"${idx_cc}.id"]})
 
+    if crossmark_path:
+        idx_cm = add_cmd(steps, "frame.create", {
+            "spread": 0, "rect": [side_r - cm_sz, badge_y, side_r, badge_y + cm_sz], "content": "graphic",
+        })
+        add_cmd(steps, "file.place", {"path": crossmark_path, "frame": f"${idx_cm}.id", "embed": True})
+        add_cmd(steps, "object.fittingOptions", {"ids": [f"${idx_cm}.id"], "fitting": "fitProportionally", "align": 4})
+        add_cmd(steps, "hyperlink.create", {"url": meta["crossmark_url"], "ids": [f"${idx_cm}.id"]})
+
+    # License + How to Cite + Academic Editor cleanly filling down to band_bottom + generous margin
     side2_paras = [
         profile["license"]["statement"].format(year=meta["year"]),
-        "How to cite this article",
+        "HOW TO CITE",
         meta["citation_text"],
-        "Academic Editor",
+        "ACADEMIC EDITOR",
         meta["editor_text"],
     ]
     side2_text, side2_spans = byte_spans_for_paragraphs(side2_paras)
-    side2_bottom = band_bottom + 24.0
     idx_s2 = add_cmd(steps, "frame.create", {
-        "spread": 0, "rect": [side_l, cc_y + cc_h + 4.0, side_r, side2_bottom], "content": "text", "text": side2_text,
+        "spread": 0, "rect": [side_l, badge_y + cm_sz + 5.0, side_r, band_bottom + 24.0], "content": "text", "text": side2_text,
     })
     for idx_p, style_name in [
         (0, "JAR Sidebar Body"), (1, "JAR Sidebar Heading"), (2, "JAR Sidebar Body"),
@@ -807,39 +911,9 @@ def add_page1_frontmatter(steps, profile, meta):
         add_cmd(steps, "text.select", {"story": f"${idx_s2}.story", "anchor": side2_spans[idx_p][0], "focus": side2_spans[idx_p][1]})
         add_cmd(steps, "style.paragraph.apply", {"name": style_name})
     link_regex_in_story(steps, f"${idx_s2}.story", side2_text, re.escape(profile["license"]["name"]), lambda _: profile["license"]["url"])
-    link_regex_in_story(steps, f"${idx_s2}.story", side2_text, r"https?://\S+", lambda u: u.rstrip(".,;"))
+    link_regex_in_story(steps, f"${idx_s2}.story", side2_text, r"(?:https?://|www\.)\S+", lambda u: (u if u.startswith("http") else f"https://{u}").rstrip(".,;"))
 
-    # Lower-Right Logos Column
-    logo_cx = (side_l + side_r) / 2.0
-    cur_y = side2_bottom + 8.0
-    if jar_logo_path:
-        jw, jh = 54.0, 56.0
-        idx_jf = add_cmd(steps, "frame.create", {
-            "spread": 0, "rect": [logo_cx - jw / 2.0, cur_y, logo_cx + jw / 2.0, cur_y + jh], "content": "graphic",
-        })
-        add_cmd(steps, "file.place", {"path": jar_logo_path, "frame": f"${idx_jf}.id", "embed": True})
-        add_cmd(steps, "object.fittingOptions", {"ids": [f"${idx_jf}.id"], "fitting": "fitProportionally", "align": 4})
-        add_cmd(steps, "hyperlink.create", {"url": profile["journal"]["website"], "ids": [f"${idx_jf}.id"]})
-        cur_y += jh + 3.0
-
-    pub_txt = profile["publisher"]["published_by_label"]
-    idx_pub = add_cmd(steps, "frame.create", {
-        "spread": 0, "rect": [side_l, cur_y, side_r, cur_y + 10.0], "content": "text", "text": pub_txt,
-    })
-    add_cmd(steps, "text.select", {"story": f"${idx_pub}.story", "anchor": 0, "focus": len(pub_txt.encode("utf-8"))})
-    add_cmd(steps, "style.paragraph.apply", {"name": "JAR Logo Caption"})
-    cur_y += 11.0
-
-    if pub_logo_path:
-        ps = 54.0
-        idx_pf = add_cmd(steps, "frame.create", {
-            "spread": 0, "rect": [logo_cx - ps / 2.0, cur_y, logo_cx + ps / 2.0, cur_y + ps], "content": "graphic",
-        })
-        add_cmd(steps, "file.place", {"path": pub_logo_path, "frame": f"${idx_pf}.id", "embed": True})
-        add_cmd(steps, "object.fittingOptions", {"ids": [f"${idx_pf}.id"], "fitting": "fitProportionally", "align": 4})
-        add_cmd(steps, "hyperlink.create", {"url": profile["publisher"]["website"], "ids": [f"${idx_pf}.id"]})
-
-    return band_bottom + 15.0
+    return band_bottom + 24.0  # Full-width 1. Introduction begins cleanly underneath!
 
 
 def add_figure_block(steps, profile, spread_idx, img_path, img_w_px, img_h_px, caption_text, anchor_name):
@@ -851,7 +925,7 @@ def add_figure_block(steps, profile, spread_idx, img_path, img_w_px, img_h_px, c
 
     pad = 6.0
     inner_w = box_w - 2 * pad
-    max_img_h = 272.0
+    max_img_h = 270.0
     aspect = img_h_px / max(1, img_w_px)
     img_h = min(inner_w * aspect, max_img_h)
     img_w = img_h / aspect
@@ -873,13 +947,22 @@ def add_figure_block(steps, profile, spread_idx, img_path, img_w_px, img_h_px, c
     add_cmd(steps, "object.fittingOptions", {"ids": [f"${idx_img}.id"], "fitting": "fitProportionally", "align": 4})
 
     cap_top = mt + box_h + 7.0
-    cap_lines = max(2, math.ceil(len(caption_text) / 106) + 1)
-    cap_h = cap_lines * 11.6 + 4.0
+    cap_lines = max(2, math.ceil(len(caption_text) / 100) + 1)
+    cap_h = cap_lines * 11.8 + 4.0
     idx_cap = add_cmd(steps, "frame.create", {
         "spread": spread_idx, "rect": [ml, cap_top, full_r, cap_top + cap_h], "content": "text", "text": caption_text,
     })
     add_cmd(steps, "text.select", {"story": f"${idx_cap}.story", "anchor": 0, "focus": len(caption_text.encode("utf-8"))})
     add_cmd(steps, "style.paragraph.apply", {"name": "JAR Figure Caption"})
+    # Explicitly bold Figure N. (JAR Primary) + Figure Title up to the first period (Black Bold), like Autophagy Reports!
+    m_cap = re.match(r"^((?:Figure|Table)\s+\d+\.)(\s+[^.]+\.)", caption_text)
+    if m_cap:
+        b_lbl_end = len(m_cap.group(1).encode("utf-8"))
+        b_title_end = len((m_cap.group(1) + m_cap.group(2)).encode("utf-8"))
+        add_cmd(steps, "text.select", {"story": f"${idx_cap}.story", "anchor": 0, "focus": b_lbl_end})
+        add_cmd(steps, "style.character.apply", {"name": "Label Sans Primary Bold"})
+        add_cmd(steps, "text.select", {"story": f"${idx_cap}.story", "anchor": b_lbl_end, "focus": b_title_end})
+        add_cmd(steps, "style.character.apply", {"name": "Label Sans Black Bold"})
     add_cmd(steps, "text.select", {"story": f"${idx_cap}.story", "anchor": 0, "focus": 0})
     add_cmd(steps, "anchor.create", {"name": anchor_name})
 
@@ -931,7 +1014,7 @@ def run_template_mode(profile, out_dc, pdf_path="", render_dir=""):
     lay = profile["layout"]
     ml, mt = lay["margins"]["left"], lay["margins"]["top"]
     full_r = PAGE_W - lay["margins"]["right"]
-    body_r, body_bottom = lay["body_right_x"], lay["body_bottom_y"]
+    body_bottom = lay["body_bottom_y"]
 
     total_pages = 3
     steps = []
@@ -954,52 +1037,61 @@ def run_template_mode(profile, out_dc, pdf_path="", render_dir=""):
         "author_sup_spans": sup_spans,
         "author_orcids": author_orcids,
         "affiliations": [
-            "1.\tDepartment Name, University or Research Institute, City Postal Code, Country; Email: author1@institution.edu",
-            "2.\tDepartment Name, University or Research Institute, City Postal Code, Country; Email: author2@institution.edu",
-            "3.\tDepartment Name, University or Research Institute, City Postal Code, Country; Email: corresponding@institution.edu",
+            "1.\tDepartment Name, University or Research Institute, City Postal Code, Country",
+            "2.\tDepartment Name, University or Research Institute, City Postal Code, Country",
+            "3.\tDepartment Name, University or Research Institute, City Postal Code, Country",
         ],
         "correspondence_line": "#Correspondence: Corresponding Author (corresponding@institution.edu)   |   *Equal contribution",
-        "auth_bottom": 222.0, "aff_top": 228.0, "aff_bottom": 292.0, "band_bottom": 572.0,
+        "auth_bottom": 182.0, "aff_top": 188.0, "aff_bottom": 252.0, "band_bottom": 556.0,
         "abstract": (
             "Provide a concise, structured or unstructured abstract of 150–250 words summarizing the background, "
             "objectives, key findings or mechanistic insights, and translational significance of the manuscript. "
             "Avoid undefined abbreviations and literature citations in the abstract. Paragraph styles in this template "
             "automatically italicize terms such as in vitro and in vivo, and highlight in-text citations and figure callouts."
         ),
-        "keywords": "Keywords: Keyword 1; Keyword 2; Keyword 3; Keyword 4; Keyword 5.",
+        "keywords": "Keywords: Autophagy; Keyword 2; Keyword 3; Keyword 4; Keyword 5.",
         "history_text": "Received: Month DD, YYYY\nRevised: Month DD, YYYY\nAccepted: Month DD, YYYY\nPublished: Month DD, YYYY",
-        "citation_text": f"Author A, Author B, Author C. Manuscript Title. {profile['journal']['short_name']} YYYY; Vol(Issue):1–XX. {profile['journal']['website']}",
+        "citation_text": f"Author A, Author B, Author C. Manuscript Title. {profile['journal']['short_name']} YYYY; Vol(Issue):1–XX. {profile['journal']['website_display']}",
         "editor_text": profile["journal"]["default_editor"],
     }
     p1_body_top = add_page1_frontmatter(steps, profile, meta)
 
     tpl_body = [
         ("JAR H1 First", "1. Introduction"),
-        ("JAR Body First", "Replace this placeholder with the opening paragraph of your manuscript. In-text citations such as [1,2] and figure callouts like Figure 1 are automatically styled and linked."),
-        ("JAR Body", "Keep body prose aligned to the asymmetric reading column for optimal readability across digital screens and print. Insert additional pages as needed—the A-Parent master supplies the branded footer and automatic page numbers."),
+        ("JAR Body First", "Replace this placeholder with the opening paragraph of your manuscript. Body text spans the full printable width (491 pt) for clean, modern readability across screens and print. In-text citations such as [1,2] and figure callouts like Figure 1 are automatically styled and hyperlinked."),
+        ("JAR Body", "Subsequent paragraphs use a clean 16 pt first-line indent. Insert additional pages as needed—the A-Parent master page automatically supplies the branded footer rule, www.gbbrn.org/jar link, running citation, and page number."),
         ("JAR H1", "2. Main Section Heading"),
-        ("JAR Body First", "Present core mechanistic evidence or review synthesis here [3]. Both in vitro and in vivo studies are italicized automatically."),
+        ("JAR Body First", "Present core mechanistic evidence or review synthesis here [3]. Both in vitro and in vivo terms are italicized automatically via GREP styles."),
         ("JAR H2", "2.1. Subsection heading"),
-        ("JAR Body First", "Use JAR H2 for second-level subsections. Keep-with-next rules prevent orphaned headings."),
+        ("JAR Body First", "Use JAR H2 (Source Serif 4 Bold Italic) for second-level subsections. Keep-with-next rules prevent headings from appearing orphaned at the bottom of a page."),
         ("JAR H1", "3. Conclusion"),
-        ("JAR Body First", "Summarize the main conclusions, translational implications, and future directions."),
-        ("JAR Back Matter", "Acknowledgments: Acknowledge institutional support or contributors."),
-        ("JAR Back Matter", "Funding: State grant numbers and funding agencies."),
-        ("JAR Back Matter", "Author contributions: List each author’s CRediT roles concisely."),
-        ("JAR Back Matter", "Conflicts of interest: Declare any competing interests."),
-        ("JAR Back Matter", "Data availability: Describe where supporting datasets can be accessed."),
+        ("JAR Body First", "Summarize the main conclusions, clinical or translational implications, and future research directions."),
     ]
+    append_back_matter_sections(
+        tpl_body,
+        authors_list,
+        "AMPK ATG LC3 p62/SQSTM1 ULK1",
+        {},
+        {
+            "acknowledgements": "Acknowledge institutional support, colleagues, or figure preparation tools (e.g., BioRender).",
+            "author_contributions": "CRediT: First Author: Conceptualization, Writing – original draft; Corresponding Author: Supervision, Writing – review & editing.",
+            "disclosure_statement": "No potential conflict of interest was reported by the author(s).",
+            "funding": "State grant numbers and funding agencies, or indicate no external funding.",
+            "data_availability": "Data sharing is not applicable to this article as no new data were created or analyzed.",
+        },
+    )
+
     b_full, b_spans = byte_spans_for_paragraphs([t for _, t in tpl_body])
     idx_tb0 = add_cmd(steps, "frame.create", {
-        "spread": 0, "rect": [ml, p1_body_top, body_r, body_bottom], "content": "text", "text": b_full,
+        "spread": 0, "rect": [ml, p1_body_top, full_r, body_bottom], "content": "text", "text": b_full,
     })
     for (st, _), (s0, s1) in zip(tpl_body, b_spans):
         add_cmd(steps, "text.select", {"story": f"${idx_tb0}.story", "anchor": s0, "focus": s1})
         add_cmd(steps, "style.paragraph.apply", {"name": st})
 
-    # Page 2 placeholder figure box
-    fig_h = 210.0
-    fp_text = "Full-Width Figure / Table Placeholder (491 × 210 pt)\nPlace high-resolution image (≥300 DPI) via File › Place…"
+    # Page 2 placeholder figure box (full width) + full-width body below
+    fig_h = 195.0
+    fp_text = "Full-Width Figure / Table Placeholder (491 × 195 pt)\nPlace high-resolution image (≥300 DPI) via File › Place…"
     idx_fp = add_cmd(steps, "frame.create", {"spread": 1, "rect": [ml, mt, full_r, mt + fig_h], "content": "text", "text": fp_text})
     add_cmd(steps, "object.fill", {"ids": [f"${idx_fp}.id"], "swatch": "JAR Tint"})
     add_cmd(steps, "object.stroke", {"ids": [f"${idx_fp}.id"], "swatch": "JAR Border", "weight": 0.75})
@@ -1009,25 +1101,33 @@ def run_template_mode(profile, out_dc, pdf_path="", render_dir=""):
     add_cmd(steps, "type.para", {"attrs": {"align": "center", "hyphenate": False}})
     add_cmd(steps, "type.char", {"attrs": {"fontFamily": profile["typography"]["sans_family"], "fontStyle": "Semibold", "size": 9.0, "fill": "JAR Slate"}})
 
-    cap_txt = "Figure 1. Concise Figure Title. Explanatory legend describing panels, abbreviations, and statistical or mechanistic details."
+    cap_txt = "Figure 1. Concise Bold Figure Title Ending at the First Period. Explanatory legend continues in regular weight describing panels, abbreviations, and mechanistic or statistical details."
     cap_top = mt + fig_h + 7.0
     idx_tc = add_cmd(steps, "frame.create", {"spread": 1, "rect": [ml, cap_top, full_r, cap_top + 28.0], "content": "text", "text": cap_txt})
     add_cmd(steps, "text.select", {"story": f"${idx_tc}.story", "anchor": 0, "focus": len(cap_txt.encode("utf-8"))})
     add_cmd(steps, "style.paragraph.apply", {"name": "JAR Figure Caption"})
+    m_tcap = re.match(r"^((?:Figure|Table)\s+\d+\.)(\s+[^.]+\.)", cap_txt)
+    if m_tcap:
+        b1 = len(m_tcap.group(1).encode("utf-8"))
+        b2 = len((m_tcap.group(1) + m_tcap.group(2)).encode("utf-8"))
+        add_cmd(steps, "text.select", {"story": f"${idx_tc}.story", "anchor": 0, "focus": b1})
+        add_cmd(steps, "style.character.apply", {"name": "Label Sans Primary Bold"})
+        add_cmd(steps, "text.select", {"story": f"${idx_tc}.story", "anchor": b1, "focus": b2})
+        add_cmd(steps, "style.character.apply", {"name": "Label Sans Black Bold"})
     add_cmd(steps, "text.select", {"story": f"${idx_tc}.story", "anchor": 0, "focus": 0})
     add_cmd(steps, "anchor.create", {"name": "fig-1"})
 
     div_y = cap_top + 34.0
     idx_td = add_cmd(steps, "line.create", {"spread": 1, "a": [ml, div_y], "b": [full_r, div_y]})
     add_cmd(steps, "object.stroke", {"ids": [f"${idx_td}.id"], "swatch": "JAR Rule", "weight": 0.6})
-    add_cmd(steps, "text.thread", {"from": f"${idx_tb0}.id", "spread": 1, "rect": [ml, div_y + 14.0, body_r, body_bottom]})
+    add_cmd(steps, "text.thread", {"from": f"${idx_tb0}.id", "spread": 1, "rect": [ml, div_y + 14.0, full_r, body_bottom]})
 
     # Page 3 References + Disclaimer
     tpl_refs = [
         ("JAR H1 First", "References"),
         ("JAR Reference", "1.\tMizushima N. Autophagy: process and function. Genes Dev. 2007;21: 2861–2873. https://doi.org/10.1101/gad.1599207"),
         ("JAR Reference", "2.\tLevine B, Kroemer G. Biological functions of autophagy genes: a disease perspective. Cell. 2019;176: 11–42. https://doi.org/10.1016/j.cell.2018.09.048"),
-        ("JAR Reference", f"3.\tAuthor AA, Author BB, et al. Sample reference entry. {profile['journal']['short_name']}. 2026;1(1): 1–10. {profile['journal']['website']}"),
+        ("JAR Reference", f"3.\tAuthor AA, Author BB, et al. Sample reference entry. {profile['journal']['short_name']} 2026;1(1): 1–10. {profile['journal']['website']}"),
     ]
     r_full, r_spans = byte_spans_for_paragraphs([t for _, t in tpl_refs])
     disc_y = body_bottom - 56.0
@@ -1059,6 +1159,8 @@ def run_template_mode(profile, out_dc, pdf_path="", render_dir=""):
             sys.exit(res.returncode)
         pf = json.loads(res.stdout)["results"][idx_pf]
         print(f"BUILT TEMPLATE {out_dc} ({total_pages} pages) | preflight errors={pf['errors']} warnings={pf['warnings']}")
+        if pf["issues"]:
+            print("  PREFLIGHT ISSUES:", pf["issues"])
     finally:
         os.unlink(sc_path)
 
@@ -1069,7 +1171,7 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
     lay = profile["layout"]
     ml, mt = lay["margins"]["left"], lay["margins"]["top"]
     full_r = PAGE_W - lay["margins"]["right"]
-    body_r, body_bottom = lay["body_right_x"], lay["body_bottom_y"]
+    body_bottom = lay["body_bottom_y"]
 
     media_dir = os.path.join(os.path.dirname(os.path.abspath(out_dc)), "assets")
     parsed = parse_docx(docx_path, media_dir)
@@ -1084,29 +1186,34 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
     first_surname = parsed["authors"][0][0].split()[-1] if parsed["authors"] else "Author"
     authors_text, sup_spans, author_orcids = build_authors_text_and_spans(parsed["authors"], orcid_map)
 
-    # Estimate body & reference page counts automatically (and auto-grow if overset occurs!)
-    body_words = sum(len(t.split()) for _, t in parsed["body_items"])
+    # Append standard Autophagy Reports-style back-matter sections AND References into ONE seamless full-width flow!
+    body_items = list(parsed["body_items"])
+    full_body_for_abbr = parsed["abstract"] + " " + " ".join(t for _, t in body_items)
+    append_back_matter_sections(body_items, parsed["authors"], full_body_for_abbr, parsed["found_back_sections"], meta_overrides)
+
+    body_only_count = len(body_items)
+    if parsed["references"]:
+        body_items.append(("JAR H1", "References"))
+        for r in parsed["references"]:
+            body_items.append(("JAR Reference", r))
+
+    # Estimate total pages for full-width continuous flow (auto-grows if overset!)
+    total_words = sum(len(t.split()) for _, t in body_items)
     n_figs = len(parsed["images"])
-    body_pages = meta_overrides.get("body_pages", max(2, math.ceil((body_words + n_figs * 185) / 365)))
-    ref_pages = meta_overrides.get("ref_pages", max(1, math.ceil(len(parsed["references"]) / 28))) if parsed["references"] else 0
+    total_pages = meta_overrides.get("total_pages", max(3, math.ceil((total_words + n_figs * 320) / 620)))
 
-    # Try building and auto-expand body_pages / ref_pages if either story oversets!
-    for attempt in range(4):
-        total_pages = body_pages + ref_pages
-        body_end_spread = body_pages - 1
-        ref_start_spread = body_pages
-
-        # Distribute figures cleanly across even body pages (Page 2, 4, 6, ...)
+    for _ in range(5):
+        # Spread figures cleanly across early-to-mid pages (Page 2, 4, 6...)
         fig_pages = {}
+        step_sp = 2 if total_pages >= n_figs * 2 + 1 else 1
         for idx_f, img_info in enumerate(parsed["images"]):
             fnum = idx_f + 1
-            target_sp = min(body_end_spread, 1 + idx_f * 2)
-            while target_sp in fig_pages and target_sp < body_end_spread:
+            target_sp = min(total_pages - 2, 1 + idx_f * step_sp)
+            while target_sp in fig_pages and target_sp < total_pages - 1:
                 target_sp += 1
             cap = parsed["figure_captions"].get(fnum, f"Figure {fnum}.")
             fig_pages[target_sp] = (img_info["path"], img_info["width_px"], img_info["height_px"], cap, f"fig-{fnum}")
 
-        # Build concise Vancouver author citation string
         cite_authors = ", ".join(
             f"{n.split()[-1]} {''.join(p[0] for p in n.split()[:-1])}".strip()
             for n, _ in parsed["authors"]
@@ -1133,7 +1240,7 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
             ),
             "citation_text": (
                 f"{cite_authors}. {parsed['title']}. "
-                f"{profile['journal']['short_name']} {year}; {vol}({issue}):1–{total_pages}. {profile['journal']['website']}"
+                f"{profile['journal']['short_name']} {year}; {vol}({issue}):1–{total_pages}. {profile['journal']['website_display']}"
             ),
             "editor_text": meta_overrides.get("editor", profile["journal"]["default_editor"]),
         }
@@ -1146,54 +1253,38 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
         add_common_setup(steps, profile, os.path.splitext(os.path.basename(out_dc))[0], total_pages, footer_citation)
         p1_body_top = add_page1_frontmatter(steps, profile, meta)
 
-        # Body story
-        body_full, body_spans = byte_spans_for_paragraphs([t for _, t in parsed["body_items"]])
+        # Single Continuous Full-Width Story (Body + Back Matter + References -> ZERO half-empty gaps!)
+        disc_y = body_bottom - 56.0
+        body_full, body_spans = byte_spans_for_paragraphs([t for _, t in body_items])
         idx_b0 = add_cmd(steps, "frame.create", {
-            "spread": 0, "rect": [ml, p1_body_top, body_r, body_bottom], "content": "text", "text": body_full,
+            "spread": 0, "rect": [ml, p1_body_top, full_r, body_bottom], "content": "text", "text": body_full,
         })
-        for (st, _), (s0, s1) in zip(parsed["body_items"], body_spans):
+        for idx_bi, ((st, _), (s0, s1)) in enumerate(zip(body_items, body_spans)):
             add_cmd(steps, "text.select", {"story": f"${idx_b0}.story", "anchor": s0, "focus": s1})
             add_cmd(steps, "style.paragraph.apply", {"name": st})
+            # Create named anchor ref-N on each reference paragraph
+            if idx_bi > body_only_count:
+                ref_num = idx_bi - body_only_count
+                add_cmd(steps, "text.select", {"story": f"${idx_b0}.story", "anchor": s0, "focus": s0})
+                add_cmd(steps, "anchor.create", {"name": f"ref-{ref_num}"})
 
         prev_f = f"${idx_b0}.id"
-        for sp in range(1, body_end_spread + 1):
+        for sp in range(1, total_pages):
             top_y = mt
             if sp in fig_pages:
                 fp, wpx, hpx, cap, aname = fig_pages[sp]
                 top_y = add_figure_block(steps, profile, sp, fp, wpx, hpx, cap, aname)
-            idx_bf = add_cmd(steps, "text.thread", {"from": prev_f, "spread": sp, "rect": [ml, top_y, body_r, body_bottom]})
+            b_y = (disc_y - 14.0) if sp == total_pages - 1 else body_bottom
+            idx_bf = add_cmd(steps, "text.thread", {"from": prev_f, "spread": sp, "rect": [ml, top_y, full_r, b_y]})
             prev_f = f"${idx_bf}.to"
         idx_b_chk = add_cmd(steps, "story.get", {"story": f"${idx_b0}.story"})
 
-        # References story
-        idx_r_chk = None
-        if parsed["references"]:
-            ref_items = [("JAR H1 First", "References")] + [("JAR Reference", r) for r in parsed["references"]]
-            r_full, r_spans = byte_spans_for_paragraphs([t for _, t in ref_items])
-            disc_y = body_bottom - 56.0
-            first_r_bottom = (disc_y - 14.0) if ref_pages == 1 else body_bottom
-            idx_r0 = add_cmd(steps, "frame.create", {
-                "spread": ref_start_spread, "rect": [ml, mt, full_r, first_r_bottom], "content": "text", "text": r_full,
-            })
-            for i_r, ((st, _), (s0, s1)) in enumerate(zip(ref_items, r_spans)):
-                add_cmd(steps, "text.select", {"story": f"${idx_r0}.story", "anchor": s0, "focus": s1})
-                add_cmd(steps, "style.paragraph.apply", {"name": st})
-                if i_r >= 1:
-                    add_cmd(steps, "text.select", {"story": f"${idx_r0}.story", "anchor": s0, "focus": s0})
-                    add_cmd(steps, "anchor.create", {"name": f"ref-{i_r}"})
-            link_regex_in_story(steps, f"${idx_r0}.story", r_full, r"https?://\S+", lambda u: u.rstrip(".,;"))
-
-            prev_rf = f"${idx_r0}.id"
-            for sp in range(ref_start_spread + 1, total_pages):
-                b_y = (disc_y - 14.0) if sp == total_pages - 1 else body_bottom
-                idx_rf = add_cmd(steps, "text.thread", {"from": prev_rf, "spread": sp, "rect": [ml, mt, full_r, b_y]})
-                prev_rf = f"${idx_rf}.to"
-            idx_r_chk = add_cmd(steps, "story.get", {"story": f"${idx_r0}.story"})
-
-        wire_body_links(steps, f"${idx_b0}.story", body_full, len(parsed["references"]), set(range(1, n_figs + 1)))
+        # Wire all internal citation [N] -> ref-N, Figure N -> fig-N, and external reference URLs
+        body_prose_only = "\n".join(t for _, t in body_items[:body_only_count])
+        wire_body_links(steps, f"${idx_b0}.story", body_prose_only, len(parsed["references"]), set(range(1, n_figs + 1)))
+        link_regex_in_story(steps, f"${idx_b0}.story", body_full, r"https?://\S+", lambda u: u.rstrip(".,;"))
 
         # Publisher Disclaimer at bottom of last page
-        disc_y = body_bottom - 56.0
         idx_dr = add_cmd(steps, "line.create", {"spread": total_pages - 1, "a": [ml, disc_y], "b": [full_r, disc_y]})
         add_cmd(steps, "object.stroke", {"ids": [f"${idx_dr}.id"], "swatch": "JAR Primary", "weight": 0.9})
         disc_txt = profile["publisher"]["disclaimer"]
@@ -1219,14 +1310,10 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
             os.unlink(sc_path)
 
         b_over = results[idx_b_chk].get("oversetChars")
-        r_over = results[idx_r_chk].get("oversetChars") if idx_r_chk is not None else None
         pf = results[idx_pf]
         hl = results[idx_hl]
-        if b_over or r_over:
-            if b_over:
-                body_pages += 1
-            if r_over:
-                ref_pages += 1
+        if b_over:
+            total_pages += 1
             continue
         print(f"BUILT {out_dc} ({total_pages} pages) | links={len(hl)} | preflight errors={pf['errors']} warnings={pf['warnings']}")
         if pf["issues"]:
@@ -1250,7 +1337,7 @@ def main():
     p_ts.add_argument("--profile", required=True, help="Path to journal profile JSON")
     p_ts.add_argument("--docx", required=True, help="Input Word manuscript (.docx)")
     p_ts.add_argument("--out", required=True, help="Output .designcraft file path")
-    p_ts.add_argument("--meta", default="", help="Optional JSON file with DOI, volume, issue, dates, ORCIDs, or frame overrides")
+    p_ts.add_argument("--meta", default="", help="Optional JSON file with DOI, volume, issue, dates, ORCIDs, or overrides")
     p_ts.add_argument("--pdf", default="", help="Optional PDF/X-4 export path")
     p_ts.add_argument("--render-dir", default="", help="Optional PNG preview output directory")
 

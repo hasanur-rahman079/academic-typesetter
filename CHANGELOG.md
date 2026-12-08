@@ -3,6 +3,18 @@
 All notable changes to **academic-typesetter** will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-08
+
+### Changed
+- **Page 1 Masthead Redesign:** Top-left horizontal journal logo (`JAR`) + vertical divider + masthead metadata paired with top-right horizontal publisher logo (`GBBRN OPEN ACCESS`).
+- **Crossmark Placement:** Moved official Crossmark ("Check for updates") badge into the right metadata sidebar alongside the CC BY 4.0 badge.
+- **Full-Width Body Grid:** Switched body prose, back matter, and references to continuous full-width single-column layout (`491 pt`) inspired by *Autophagy Reports* — eliminating unused right-column whitespace and preventing half-empty breaks before References.
+- **Journal Metadata Accuracy (`profiles/jar.json`):** Updated journal abbreviation to `J. Autophagy Rev.` and canonical URL to `www.gbbrn.org/jar`.
+- **Affiliations Cleanup:** Automatically strips individual author email addresses from affiliations so only the corresponding author's email appears in `#Correspondence:`.
+- **Figure Captions:** Explicitly bolds both `Figure N.` (in brand primary color) and the entire figure title sentence up to the first period (in crisp black bold).
+- **Back-Matter Sections:** Added standard *Autophagy Reports*-style sections after Conclusion: **Acknowledgements**, **Author contributions** (CRediT), **Abbreviations** (tab-aligned glossary auto-detected from manuscript terms), **Disclosure statement**, **Funding**, and **Data availability statement**.
+- **DOCX Hyperlink Extraction:** Fixed Word XML parser to traverse `<w:hyperlink>` descendants (`.//w:r`) so hyperlinked correspondence emails are never dropped.
+
 ## [1.0.0] - 2026-12-08
 
 ### Added
