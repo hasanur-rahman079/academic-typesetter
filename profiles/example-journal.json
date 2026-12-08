@@ -1,0 +1,58 @@
+{
+  "slug": "example-journal",
+  "version": "1.0.0",
+  "journal": {
+    "name": "Example International Journal of Biomedical Sciences",
+    "short_name": "Ex Int J Biomed Sci",
+    "issn_online": "ISSN: 0000-0000 (Online)",
+    "website": "https://example.org/journal",
+    "website_display": "example.org/journal",
+    "doi_prefix": "10.00000/exjbs",
+    "default_article_type": "Original Article",
+    "default_editor": "Academic Editor Name, PhD\nEditorial Board\nExample Publishing Network"
+  },
+  "publisher": {
+    "name": "Example Scientific Publishing Network",
+    "short_name": "ESPN",
+    "website": "https://example.org/",
+    "published_by_label": "Published by ESPN",
+    "disclaimer": "Disclaimer/Publisher’s Note: The statements, opinions, and data contained in all publications are solely those of the individual author(s) and contributor(s) and not of the publisher and/or the editor(s)."
+  },
+  "license": {
+    "name": "Creative Commons Attribution 4.0 International License",
+    "url": "https://creativecommons.org/licenses/by/4.0/",
+    "statement": "© {year} The Authors. Open Access article distributed under the Creative Commons Attribution 4.0 International License, permitting unrestricted use, distribution, and reproduction provided the original work is properly cited."
+  },
+  "colors": {
+    "primary_hex": "#1B4965",
+    "publisher_hex": "#2A6F68",
+    "abstract_tint_cmyk": { "c": 6, "m": 2, "y": 0, "k": 0 }
+  },
+  "typography": {
+    "serif_family": "Source Serif 4",
+    "sans_family": "Source Sans 3",
+    "body_size": 9.7,
+    "body_leading": 14.1,
+    "italic_grep_terms": [
+      "in vitro",
+      "in vivo",
+      "et al\\."
+    ]
+  },
+  "layout": {
+    "preset": "A4",
+    "style": "asymmetric-single-column",
+    "margins": { "top": 48.0, "bottom": 58.0, "left": 52.0, "right": 52.0 },
+    "body_right_x": 414.0,
+    "sidebar_left_x": 432.0,
+    "footer_rule_y": 796.0,
+    "body_bottom_y": 780.0
+  },
+  "assets": {
+    "journal_logo": "",
+    "publisher_logo": "",
+    "crossmark_badge": "assets/badges/crossmark-srgb.png",
+    "cc_by_badge": "assets/badges/cc-by-srgb.png",
+    "orcid_icon": "assets/badges/orcid-srgb.png"
+  }
+}

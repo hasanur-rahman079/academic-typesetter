@@ -1,0 +1,13 @@
+# OS & Python artifacts
+.DS_Store
+__pycache__/
+*.pyc
+*.pyo
+
+# Never commit client manuscripts or temporary build outputs
+*.docx
+*.designcraft
+*.pdf
+*.dcscript
+preview/
+tmp/
