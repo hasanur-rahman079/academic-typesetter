@@ -3,6 +3,14 @@
 All notable changes to **academic-typesetter** will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-08
+
+### Changed
+- Standardized ISSN label to `eISSN: XXXX-XXXX` (removing redundant `(Online)` suffix).
+- Refined Page 1 top masthead spacing: wider breathing gaps around the vertical divider hairline, aligned the publisher teal accent bar directly to the vertical divider, and increased masthead vertical leading.
+- Added clearer vertical breathing room (`14 pt`) between Abstract body text and `Keywords:`.
+- Bolded the Academic Editor's name line automatically in the right metadata sidebar.
+
 ## [1.1.0] - 2026-12-08
 
 ### Changed

@@ -4,7 +4,7 @@
   "journal": {
     "name": "Example International Journal of Biomedical Sciences",
     "short_name": "Ex Int J Biomed Sci",
-    "issn_online": "ISSN: 0000-0000 (Online)",
+    "issn_online": "eISSN: 0000-0000",
     "website": "https://example.org/journal",
     "website_display": "example.org/journal",
     "doi_prefix": "10.00000/exjbs",

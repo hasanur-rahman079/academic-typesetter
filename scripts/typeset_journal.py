@@ -461,16 +461,16 @@ def add_common_setup(steps, profile, doc_title, page_count, footer_citation):
     lic_name_re = re.escape(profile["license"]["name"])
 
     para_styles = [
-        ("JAR Masthead Title", {"align": "left", "hyphenate": False, "spaceAfter": 1.0}, {
-            "fontFamily": serif, "fontStyle": "Bold", "size": 11.2,
-            "leading": {"kind": "points", "value": 13.4}, "fill": "JAR Primary",
+        ("JAR Masthead Title", {"align": "left", "hyphenate": False, "spaceAfter": 2.0}, {
+            "fontFamily": serif, "fontStyle": "Bold", "size": 11.4,
+            "leading": {"kind": "points", "value": 13.8}, "fill": "JAR Primary",
         }),
         ("JAR Masthead Meta", {
-            "align": "left", "hyphenate": False, "spaceAfter": 0.8,
+            "align": "left", "hyphenate": False, "spaceAfter": 1.2,
             "grepStyles": [{"style": "Citation", "pattern": r"doi:.*$"}],
         }, {
             "fontFamily": sans, "fontStyle": "Regular", "size": 8.0,
-            "leading": {"kind": "points", "value": 10.6}, "fill": "[Black]",
+            "leading": {"kind": "points", "value": 11.2}, "fill": "[Black]",
         }),
         ("JAR Article Type", {"align": "left", "hyphenate": False}, {
             "fontFamily": sans, "fontStyle": "Bold", "size": 8.5,
@@ -507,14 +507,14 @@ def add_common_setup(steps, profile, doc_title, page_count, footer_citation):
             "leading": {"kind": "points", "value": 11.8}, "tracking": 40, "fill": "JAR Primary",
         }),
         ("JAR Abstract Body", {
-            "align": "leftJustified", "hyphenate": True, "spaceAfter": 7.0,
+            "align": "leftJustified", "hyphenate": True, "spaceAfter": 12.0,
             "grepStyles": [{"style": "Italic", "pattern": italic_pat}],
         }, {
             "fontFamily": serif, "fontStyle": "Regular", "size": 8.4,
             "leading": {"kind": "points", "value": 12.0}, "fill": "[Black]",
         }),
         ("JAR Keywords", {
-            "align": "left", "hyphenate": False,
+            "align": "left", "hyphenate": False, "spaceBefore": 2.0,
             "grepStyles": [{"style": "Label Primary Bold", "pattern": r"^Keywords?:"}],
         }, {
             "fontFamily": serif, "fontStyle": "Regular", "size": 8.2,
@@ -725,15 +725,15 @@ def add_page1_frontmatter(steps, profile, meta):
     jar_logo_path = resolve_asset(profile["assets"].get("journal_logo", ""))
     pub_logo_path = resolve_asset(profile["assets"].get("publisher_logo", ""))
 
-    # === 1. Top Masthead: JAR Logo (Top-Left) + Journal Info + GBBRN Logo (Top-Right) ===
-    mast_top = 38.0
-    logo_h = 37.0
-    jar_w = 116.0 if jar_logo_path else 0.0
-    pub_w = 103.0 if pub_logo_path else 0.0
+    # === 1. Top Masthead: Airy Architectural Lockup — JAR (Left) | Info | GBBRN (Right) ===
+    mast_top = 36.0
+    logo_h = 36.0
+    jar_w = 108.0 if jar_logo_path else 0.0
+    pub_w = 98.0 if pub_logo_path else 0.0
 
     if jar_logo_path:
         idx_jl = add_cmd(steps, "frame.create", {
-            "spread": 0, "rect": [ml, mast_top, ml + jar_w, mast_top + logo_h], "content": "graphic",
+            "spread": 0, "rect": [ml, mast_top + 1.0, ml + jar_w, mast_top + 1.0 + logo_h], "content": "graphic",
         })
         add_cmd(steps, "file.place", {"path": jar_logo_path, "frame": f"${idx_jl}.id", "embed": True})
         add_cmd(steps, "object.fittingOptions", {"ids": [f"${idx_jl}.id"], "fitting": "fitProportionally", "align": 3})
@@ -741,18 +741,19 @@ def add_page1_frontmatter(steps, profile, meta):
 
     if pub_logo_path:
         idx_pl = add_cmd(steps, "frame.create", {
-            "spread": 0, "rect": [full_r - pub_w, mast_top, full_r, mast_top + logo_h], "content": "graphic",
+            "spread": 0, "rect": [full_r - pub_w, mast_top + 1.0, full_r, mast_top + 1.0 + logo_h], "content": "graphic",
         })
         add_cmd(steps, "file.place", {"path": pub_logo_path, "frame": f"${idx_pl}.id", "embed": True})
         add_cmd(steps, "object.fittingOptions", {"ids": [f"${idx_pl}.id"], "fitting": "fitProportionally", "align": 5})
         add_cmd(steps, "hyperlink.create", {"url": profile["publisher"]["website"], "ids": [f"${idx_pl}.id"]})
 
-    # Subtle vertical hairline separating JAR logo and masthead text
-    text_x0 = ml + jar_w + 10.0 if jar_logo_path else ml
-    text_x1 = full_r - pub_w - 10.0 if pub_logo_path else full_r
+    # Clean generous spacing on both sides of the vertical masthead hairline
+    div_x = ml + jar_w + 11.0
+    text_x0 = div_x + 11.0 if jar_logo_path else ml
+    text_x1 = full_r - pub_w - 14.0 if pub_logo_path else full_r
     if jar_logo_path:
-        idx_vsep = add_cmd(steps, "line.create", {"spread": 0, "a": [ml + jar_w + 5.0, mast_top + 2.0], "b": [ml + jar_w + 5.0, mast_top + logo_h - 2.0]})
-        add_cmd(steps, "object.stroke", {"ids": [f"${idx_vsep}.id"], "swatch": "JAR Rule", "weight": 0.7})
+        idx_vsep = add_cmd(steps, "line.create", {"spread": 0, "a": [div_x, mast_top + 2.0], "b": [div_x, mast_top + logo_h]})
+        add_cmd(steps, "object.stroke", {"ids": [f"${idx_vsep}.id"], "swatch": "JAR Rule", "weight": 0.75})
 
     mast_lines = [
         profile["journal"]["name"],
@@ -761,7 +762,7 @@ def add_page1_frontmatter(steps, profile, meta):
     ]
     mast_text, mast_spans = byte_spans_for_paragraphs(mast_lines)
     idx_mast = add_cmd(steps, "frame.create", {
-        "spread": 0, "rect": [text_x0, mast_top + 1.0, text_x1, mast_top + logo_h + 2.0],
+        "spread": 0, "rect": [text_x0, mast_top, text_x1, mast_top + logo_h + 6.0],
         "content": "text", "text": mast_text,
     })
     add_cmd(steps, "text.select", {"story": f"${idx_mast}.story", "anchor": mast_spans[0][0], "focus": mast_spans[0][1]})
@@ -770,15 +771,16 @@ def add_page1_frontmatter(steps, profile, meta):
     add_cmd(steps, "style.paragraph.apply", {"name": "JAR Masthead Meta"})
     link_regex_in_story(steps, f"${idx_mast}.story", mast_text, r"doi:\s*\S+", lambda _: meta["doi_url"])
 
-    # Full-width brand header rule
-    rule_y = mast_top + logo_h + 7.0  # 82.0
+    # Full-width brand header rule with generous air above & below; teal accent aligns cleanly to vertical divider
+    rule_y = mast_top + logo_h + 11.0  # 83.0
     idx_tr = add_cmd(steps, "line.create", {"spread": 0, "a": [ml, rule_y], "b": [full_r, rule_y]})
     add_cmd(steps, "object.stroke", {"ids": [f"${idx_tr}.id"], "swatch": "JAR Primary", "weight": 1.1})
-    idx_ta = add_cmd(steps, "line.create", {"spread": 0, "a": [ml, rule_y], "b": [ml + 116.0, rule_y]})
+    accent_end = div_x if jar_logo_path else ml + 116.0
+    idx_ta = add_cmd(steps, "line.create", {"spread": 0, "a": [ml, rule_y], "b": [accent_end, rule_y]})
     add_cmd(steps, "object.stroke", {"ids": [f"${idx_ta}.id"], "swatch": "GBBRN Publisher", "weight": 2.3})
 
     # === 2. Article Type + Full-Width Title + Authors + Affiliations ===
-    at_top = rule_y + 10.0  # 92.0
+    at_top = rule_y + 11.0  # 94.0
     idx_at = add_cmd(steps, "frame.create", {
         "spread": 0, "rect": [ml, at_top, ml + 220.0, at_top + 14.0],
         "content": "text", "text": meta["article_type"],
@@ -840,8 +842,8 @@ def add_page1_frontmatter(steps, profile, meta):
     band_top = aff_bottom + 12.0
     abs_lines = math.ceil(len(meta["abstract"]) / 64)
     kw_lines = max(1, math.ceil(len(meta["keywords"]) / 62)) if meta["keywords"] else 0
-    min_band_h = max(272.0, 62.0 + abs_lines * 12.1 + kw_lines * 11.8)
-    band_bottom = meta.get("band_bottom", min(636.0, band_top + min_band_h))
+    min_band_h = max(280.0, 72.0 + abs_lines * 12.1 + kw_lines * 11.8)
+    band_bottom = meta.get("band_bottom", min(646.0, band_top + min_band_h))
 
     abs_paras = ["ABSTRACT", meta["abstract"]] + ([meta["keywords"]] if meta["keywords"] else [])
     abs_text, abs_spans = byte_spans_for_paragraphs(abs_paras)
@@ -902,7 +904,7 @@ def add_page1_frontmatter(steps, profile, meta):
     ]
     side2_text, side2_spans = byte_spans_for_paragraphs(side2_paras)
     idx_s2 = add_cmd(steps, "frame.create", {
-        "spread": 0, "rect": [side_l, badge_y + cm_sz + 5.0, side_r, band_bottom + 24.0], "content": "text", "text": side2_text,
+        "spread": 0, "rect": [side_l, badge_y + cm_sz + 5.0, side_r, band_bottom + 28.0], "content": "text", "text": side2_text,
     })
     for idx_p, style_name in [
         (0, "JAR Sidebar Body"), (1, "JAR Sidebar Heading"), (2, "JAR Sidebar Body"),
@@ -910,10 +912,17 @@ def add_page1_frontmatter(steps, profile, meta):
     ]:
         add_cmd(steps, "text.select", {"story": f"${idx_s2}.story", "anchor": side2_spans[idx_p][0], "focus": side2_spans[idx_p][1]})
         add_cmd(steps, "style.paragraph.apply", {"name": style_name})
+    # Bold the Academic Editor's name (first line of editor block) cleanly like JAVAR
+    ed_first_line = meta["editor_text"].split("\n")[0]
+    if ed_first_line:
+        e0 = side2_spans[4][0]
+        e1 = e0 + len(ed_first_line.encode("utf-8"))
+        add_cmd(steps, "text.select", {"story": f"${idx_s2}.story", "anchor": e0, "focus": e1})
+        add_cmd(steps, "style.character.apply", {"name": "Label Black Bold"})
     link_regex_in_story(steps, f"${idx_s2}.story", side2_text, re.escape(profile["license"]["name"]), lambda _: profile["license"]["url"])
     link_regex_in_story(steps, f"${idx_s2}.story", side2_text, r"(?:https?://|www\.)\S+", lambda u: (u if u.startswith("http") else f"https://{u}").rstrip(".,;"))
 
-    return band_bottom + 24.0  # Full-width 1. Introduction begins cleanly underneath!
+    return band_bottom + 22.0  # Full-width 1. Introduction begins cleanly underneath!
 
 
 def add_figure_block(steps, profile, spread_idx, img_path, img_w_px, img_h_px, caption_text, anchor_name):
