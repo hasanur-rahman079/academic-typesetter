@@ -18,7 +18,7 @@ Repeatable, print-grade scholarly publishing workflow powered by **DesignCraft C
 - **Engine:** [scripts/typeset_journal.py](./scripts/typeset_journal.py) (`typeset` and `template` subcommands)
 - **Asset Prep:** [scripts/prepare_assets.py](./scripts/prepare_assets.py) (hex → CMYK conversion, SVG → 600 DPI sRGB PNG, ICC profile embedding)
 - **Profiles:** [profiles/jar.json](./profiles/jar.json) (Journal of Autophagy Reviews — GBBRN), [profiles/example-journal.json](./profiles/example-journal.json)
-- **Standard Badges:** `assets/badges/` (`crossmark-srgb.png`, `cc-by-srgb.png`, `orcid-srgb.png`)
+- **Standard Badges:** `assets/badges/` (`crossmark-horizontal-srgb.png`, `crossmark-srgb.png`, `cc-by-srgb.png`, `orcid-srgb.png`)
 
 ---
 
@@ -51,12 +51,12 @@ When the user supplies a Word manuscript (e.g. *"Typeset `@Manuscript.docx` for 
      --render-dir "/tmp/preview"
    ```
    The engine automatically:
-   - Extracts `.docx` text, superscripts, and embedded figures (attaching sRGB ICC profiles to every figure for PDF/X-4).
+   - Extracts `.docx` text, superscripts, and embedded figures (attaching sRGB ICC profiles to every figure for PDF/X-4), strips individual author emails from affiliations (keeping ONLY the corresponding author email in `#Correspondence:`), and appends the 6 standard back-matter sections (Acknowledgements, Author contributions, Abbreviations, Disclosure statement, Funding, Data availability statement).
    - Converts journal brand hex colors (`primary_hex`, `publisher_hex`) to print CMYK swatches (zero preflight RGB warnings).
-   - Sets pure crisp **`[Black]`** scholarly serif typography (`Source Serif 4` + `Source Sans 3`) on the asymmetric reading column (`362 pt` prose + full-width `491 pt` figures/tables/references).
-   - Places official Crossmark, CC BY 4.0, and inline non-breaking ORCID iD icons (`\u202f` + right-to-left `anchored.insert`).
-   - Wires internal PDF anchors & hyperlinks for every in-text citation `[1,2]` → `ref-N`, every `Figure N` → `fig-N`, plus clickable ORCIDs, emails, DOI, Crossmark, CC BY, and journal/publisher URLs.
-   - Auto-expands page counts if body or reference text oversets, exports tagged **PDF/X-4**, and runs `designcraft-cli validate-pdf`.
+   - Sets pure crisp **`[Black]`** scholarly serif typography (`Source Serif 4` + `Source Sans 3`) on a continuous full-width single-column grid (`487 pt`) with balanced 4-side print margins (`52 pt` Page 1 top, `56 pt` body top, `54 pt` left/right, `50 pt` below footer text, `footer_rule_y: 774 pt`).
+   - Builds the symmetric 3-zone Page 1 masthead (journal logo left, centered journal title/issue/`eISSN`/DOI between subtle hairlines, publisher logo right), places horizontal Crossmark in the Article Type row, solo CC BY 4.0 badge + canonical `https://doi.org/<doi>` on its own line in **How to Cite** in the right sidebar, and inline non-breaking ORCID iD icons (`\u202f` + right-to-left `anchored.insert`).
+   - Bolds `Figure N.` + figure title sentence up to the first period and exact-fits every figure caption frame via `object.fit` + `document.inspect` so divider rules have zero wasted whitespace.
+   - Wires internal PDF anchors & hyperlinks (applying styles + external URLs first, then reverse-order `anchor.create`, then internal `[1,2]` → `ref-N` and `Figure N` → `fig-N` links), auto-expands page counts if body text oversets, exports tagged **PDF/X-4**, and runs `designcraft-cli validate-pdf`.
 4. **Mandatory Visual QA Pass:**
    - Check preflight output (`errors=0, warnings=0`).
    - Visually inspect rendered PNGs in `/tmp/preview/page-001.png` … `page-00N.png` via `read_file`.
@@ -92,6 +92,22 @@ When the user asks to design a PDF template for a **new journal or publisher**:
      --render-dir "/tmp/preview-tpl"
    ```
 5. Visually inspect all 3 rendered template pages, confirm `preflight errors=0 warnings=0` and `PDF/X-4 valid: true`.
+
+---
+
+## Scholarly Design & QA Standards
+
+Apply these invariants across all journals (single-column like JAR and 2-column like JoSEP):
+
+- **Equal 4-Side Print Margins:** Maintain ≥`50 pt` (`~18 mm`) clear margin on all four edges (before Page 1 masthead, above Page 2+ content, left/right, and below footer text) so physical A4/Letter prints frame evenly.
+- **Visual Restraint:** Avoid stacking vertical left-border accent bars ("pipes") on mastheads, article types, and callout cards. Use uniform all-4-corners rounded cards and subtle middle dots (`·`) in metadata; reserve pipes (`|`) strictly for journal-signature section/table/figure labels when requested. Keep running headers simple and box-free (or optically centered).
+- **Front-Matter & Citation Precision:**
+  - Use `eISSN: XXXX-XXXX` (never append redundant `(Online)`).
+  - Put `https://doi.org/<doi>` on its own clean line in **How to Cite** (not the journal homepage URL).
+  - Use official vector-sourced badges rasterized to sRGB PNG (`CROSSMARK_Color_horizontal.svg` / square Crossmark, `by.svg` / `by_sa.svg`, inline ORCID iD); never invent text badges or "Open Access" corner buttons.
+  - Keep ONLY the corresponding author's email in Correspondence (strip emails from affiliation lines).
+- **Typography & Reference Hygiene:** Verify target fonts are installed in macOS system/user font directories before scripting (`Arial` + `STIX Two Text` or `Source Sans 3` + `Source Serif 4`; pure `[Black]` body ink). Left-align (`align: "left"`) references in narrow/2-column grids so long URLs never create wide word-spacing rivers, and tune column breaks so no reference splits across columns.
+- **Visual QA Checklist (every page):** Confirm zero overset (`preflight errors=0 warnings=0`), `PDF/X-4 valid: true`, zero dead whitespace under figure captions, zero split or unstyled final references, zero off-white rectangles around placed logos, and clean figure crops.
 
 ---
 

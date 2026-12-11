@@ -3,6 +3,12 @@
 All notable changes to **academic-typesetter** will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.2] - 2026-12-11
+
+### Changed
+- Updated `SKILL.md` to accurately reflect `v1.2.1` full-width layout (`487 pt`), symmetric 3-zone masthead, horizontal Crossmark row, balanced 4-side print margins, canonical DOI citation line, and exact caption fitting.
+- Added a **Scholarly Design & QA Standards** section codifying print margins, visual restraint (avoiding left-border/pipe clutter), font verification, 2-column reference alignment hygiene, and mandatory visual QA checks.
+
 ## [1.2.1] - 2026-12-11
 
 ### Changed
