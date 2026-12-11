@@ -3,6 +3,14 @@
 All notable changes to **academic-typesetter** will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-12-11
+
+### Changed
+- **How to Cite DOI URL:** Switched the **HOW TO CITE** sidebar entry (and masthead DOI link) from the journal website URL to the canonical `https://doi.org/<doi>` URL on its own clean line (matching JAVAR scholarly citation format).
+
+### Fixed
+- **Exact Figure Caption Fitting:** Replaced the rough character-per-line caption height estimate (`len / 100 + 1`, which left ~45 pt of empty whitespace under multi-line captions) with exact DesignCraft `object.fit` (`fitFrameToContent`) + `document.inspect` height measurement so divider rules sit cleanly `9 pt` below every figure caption.
+
 ## [1.2.0] - 2026-12-11
 
 ### Changed

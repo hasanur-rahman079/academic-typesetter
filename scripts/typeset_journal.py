@@ -957,7 +957,7 @@ def add_page1_frontmatter(steps, profile, meta):
     return band_bottom + 18.0  # Full-width 1. Introduction begins cleanly underneath!
 
 
-def add_figure_block(steps, profile, spread_idx, img_path, img_w_px, img_h_px, caption_text, anchor_name):
+def add_figure_block(steps, profile, spread_idx, img_path, img_w_px, img_h_px, caption_text, anchor_name, exact_cap_h=None):
     lay = profile["layout"]
     ml = lay["margins"]["left"]
     mt = lay["margins"]["top"]
@@ -988,10 +988,17 @@ def add_figure_block(steps, profile, spread_idx, img_path, img_w_px, img_h_px, c
     add_cmd(steps, "object.fittingOptions", {"ids": [f"${idx_img}.id"], "fitting": "fitProportionally", "align": 4})
 
     cap_top = mt + box_h + 7.0
-    cap_lines = max(2, math.ceil(len(caption_text) / 100) + 1)
-    cap_h = cap_lines * 11.8 + 4.0
+    if exact_cap_h is not None:
+        cap_h = exact_cap_h
+    else:
+        # Accurate initial estimate for 8.2 pt Source Sans 3 (~130 chars across 487 pt); auto-snapped via object.fit
+        chars_per_line = max(45, int(box_w / 3.75))
+        cap_lines = max(2, math.ceil(len(caption_text) / chars_per_line))
+        cap_h = cap_lines * 11.6 + 3.0
+
     idx_cap = add_cmd(steps, "frame.create", {
-        "spread": spread_idx, "rect": [ml, cap_top, full_r, cap_top + cap_h], "content": "text", "text": caption_text,
+        "spread": spread_idx, "rect": [ml, cap_top, full_r, cap_top + max(cap_h, 240.0 if exact_cap_h is None else cap_h)],
+        "content": "text", "text": caption_text,
     })
     add_cmd(steps, "text.select", {"story": f"${idx_cap}.story", "anchor": 0, "focus": len(caption_text.encode("utf-8"))})
     add_cmd(steps, "style.paragraph.apply", {"name": "JAR Figure Caption"})
@@ -1006,11 +1013,13 @@ def add_figure_block(steps, profile, spread_idx, img_path, img_w_px, img_h_px, c
         add_cmd(steps, "style.character.apply", {"name": "Label Sans Black Bold"})
     add_cmd(steps, "text.select", {"story": f"${idx_cap}.story", "anchor": 0, "focus": 0})
     add_cmd(steps, "anchor.create", {"name": anchor_name})
+    # Snap caption frame height cleanly to its exact rendered text height (zero wasted whitespace!)
+    add_cmd(steps, "object.fit", {"ids": [f"${idx_cap}.id"], "mode": "fitFrameToContent", "axis": "height", "ref": 0})
 
-    div_y = cap_top + cap_h + 6.0
+    div_y = cap_top + cap_h + 9.0
     idx_div = add_cmd(steps, "line.create", {"spread": spread_idx, "a": [ml, div_y], "b": [full_r, div_y]})
     add_cmd(steps, "object.stroke", {"ids": [f"${idx_div}.id"], "swatch": "JAR Rule", "weight": 0.6})
-    return div_y + 14.0
+    return div_y + 11.0, idx_cap, cap_h
 
 
 def wire_body_links(steps, body_story_ref, body_full, max_ref_num, fig_nums):
@@ -1070,7 +1079,7 @@ def run_template_mode(profile, out_dc, pdf_path="", render_dir=""):
         "issue_line": "Month Year | Volume X | Issue X | Pages 1–XX.",
         "issn_line": profile["journal"]["issn_online"],
         "doi_line": f"doi: {profile['journal']['doi_prefix']}.YYYY.XXXX",
-        "doi_url": profile["journal"]["website"],
+        "doi_url": f"https://doi.org/{profile['journal']['doi_prefix']}.YYYY.XXXX",
         "crossmark_url": f"https://crossmark.crossref.org/dialog/?doi={profile['journal']['doi_prefix']}.YYYY.XXXX",
         "article_type": profile["journal"]["default_article_type"],
         "title": "Manuscript Title: Clear, Concise, and Informative Title in Sentence or Title Case",
@@ -1092,7 +1101,7 @@ def run_template_mode(profile, out_dc, pdf_path="", render_dir=""):
         ),
         "keywords": "Keywords: Autophagy; Keyword 2; Keyword 3; Keyword 4; Keyword 5.",
         "history_text": "Received: Month DD, YYYY\nRevised: Month DD, YYYY\nAccepted: Month DD, YYYY\nPublished: Month DD, YYYY",
-        "citation_text": f"Author A, Author B, Author C. Manuscript Title. {profile['journal']['short_name']} YYYY; Vol(Issue):1–XX. {profile['journal']['website_display']}",
+        "citation_text": f"Author A, Author B, Author C. Manuscript Title. {profile['journal']['short_name']} YYYY; Vol(Issue):1–XX.\nhttps://doi.org/{profile['journal']['doi_prefix']}.YYYY.XXXX",
         "editor_text": profile["journal"]["default_editor"],
     }
     p1_body_top = add_page1_frontmatter(steps, profile, meta)
@@ -1144,7 +1153,7 @@ def run_template_mode(profile, out_dc, pdf_path="", render_dir=""):
 
     cap_txt = "Figure 1. Concise Bold Figure Title Ending at the First Period. Explanatory legend continues in regular weight describing panels, abbreviations, and mechanistic or statistical details."
     cap_top = mt + fig_h + 7.0
-    idx_tc = add_cmd(steps, "frame.create", {"spread": 1, "rect": [ml, cap_top, full_r, cap_top + 28.0], "content": "text", "text": cap_txt})
+    idx_tc = add_cmd(steps, "frame.create", {"spread": 1, "rect": [ml, cap_top, full_r, cap_top + 26.0], "content": "text", "text": cap_txt})
     add_cmd(steps, "text.select", {"story": f"${idx_tc}.story", "anchor": 0, "focus": len(cap_txt.encode("utf-8"))})
     add_cmd(steps, "style.paragraph.apply", {"name": "JAR Figure Caption"})
     m_tcap = re.match(r"^((?:Figure|Table)\s+\d+\.)(\s+[^.]+\.)", cap_txt)
@@ -1157,11 +1166,12 @@ def run_template_mode(profile, out_dc, pdf_path="", render_dir=""):
         add_cmd(steps, "style.character.apply", {"name": "Label Sans Black Bold"})
     add_cmd(steps, "text.select", {"story": f"${idx_tc}.story", "anchor": 0, "focus": 0})
     add_cmd(steps, "anchor.create", {"name": "fig-1"})
+    add_cmd(steps, "object.fit", {"ids": [f"${idx_tc}.id"], "mode": "fitFrameToContent", "axis": "height", "ref": 0})
 
-    div_y = cap_top + 34.0
+    div_y = cap_top + 32.0
     idx_td = add_cmd(steps, "line.create", {"spread": 1, "a": [ml, div_y], "b": [full_r, div_y]})
     add_cmd(steps, "object.stroke", {"ids": [f"${idx_td}.id"], "swatch": "JAR Rule", "weight": 0.6})
-    add_cmd(steps, "text.thread", {"from": f"${idx_tb0}.id", "spread": 1, "rect": [ml, div_y + 14.0, full_r, body_bottom]})
+    add_cmd(steps, "text.thread", {"from": f"${idx_tb0}.id", "spread": 1, "rect": [ml, div_y + 11.0, full_r, body_bottom]})
 
     # Page 3 References + Disclaimer
     tpl_refs = [
@@ -1239,12 +1249,13 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
         for r in parsed["references"]:
             body_items.append(("JAR Reference", r))
 
-    # Estimate total pages for full-width continuous flow (auto-grows if overset!)
+    # Estimate total pages for full-width continuous flow (auto-grows if overset & auto-snaps figure caption heights!)
     total_words = sum(len(t.split()) for _, t in body_items)
     n_figs = len(parsed["images"])
     total_pages = meta_overrides.get("total_pages", max(3, math.ceil((total_words + n_figs * 320) / 620)))
+    measured_cap_h = {}
 
-    for _ in range(5):
+    for _ in range(6):
         # Spread figures cleanly across early-to-mid pages (Page 2, 4, 6...)
         fig_pages = {}
         step_sp = 2 if total_pages >= n_figs * 2 + 1 else 1
@@ -1265,7 +1276,7 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
             "issue_line": f"{month} {year} | Volume {vol} | Issue {issue} | Pages 1–{total_pages}.",
             "issn_line": meta_overrides.get("issn", profile["journal"]["issn_online"]),
             "doi_line": f"doi: {doi}",
-            "doi_url": meta_overrides.get("doi_url", profile["journal"]["website"]),
+            "doi_url": meta_overrides.get("doi_url", f"https://doi.org/{doi}"),
             "crossmark_url": f"https://crossmark.crossref.org/dialog/?doi={doi}",
             "article_type": meta_overrides.get("article_type") or parsed["article_type"] or profile["journal"]["default_article_type"],
             "title": meta_overrides.get("title") or parsed["title"],
@@ -1282,7 +1293,7 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
             ),
             "citation_text": (
                 f"{cite_authors}. {parsed['title']}. "
-                f"{profile['journal']['short_name']} {year}; {vol}({issue}):1–{total_pages}. {profile['journal']['website_display']}"
+                f"{profile['journal']['short_name']} {year}; {vol}({issue}):1–{total_pages}.\nhttps://doi.org/{doi}"
             ),
             "editor_text": meta_overrides.get("editor", profile["journal"]["default_editor"]),
         }
@@ -1306,11 +1317,16 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
             add_cmd(steps, "style.paragraph.apply", {"name": st})
 
         prev_f = f"${idx_b0}.id"
+        fig_cap_track = {}
         for sp in range(1, total_pages):
             top_y = mt
             if sp in fig_pages:
                 fp, wpx, hpx, cap, aname = fig_pages[sp]
-                top_y = add_figure_block(steps, profile, sp, fp, wpx, hpx, cap, aname)
+                top_y, idx_cap_cmd, used_cap_h = add_figure_block(
+                    steps, profile, sp, fp, wpx, hpx, cap, aname,
+                    exact_cap_h=measured_cap_h.get(aname),
+                )
+                fig_cap_track[aname] = (idx_cap_cmd, used_cap_h)
             b_y = (disc_y - 14.0) if sp == total_pages - 1 else body_bottom
             idx_bf = add_cmd(steps, "text.thread", {"from": prev_f, "spread": sp, "rect": [ml, top_y, full_r, b_y]})
             prev_f = f"${idx_bf}.to"
@@ -1340,6 +1356,7 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
 
         idx_pf = add_cmd(steps, "preflight.run", {})
         idx_hl = add_cmd(steps, "hyperlink.list", {})
+        idx_insp = add_cmd(steps, "document.inspect", {})
 
         with tempfile.NamedTemporaryFile("w", suffix=".dcscript", delete=False) as tf:
             json.dump(steps, tf)
@@ -1356,8 +1373,29 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
         b_over = results[idx_b_chk].get("oversetChars")
         pf = results[idx_pf]
         hl = results[idx_hl]
+        insp = results[idx_insp]
+
+        # Read exact fitted heights of all figure captions from document.inspect so divider rules have ZERO wasted whitespace!
+        bounds_by_id = {
+            item["id"]: item["bounds"]
+            for spr in insp.get("spreads", [])
+            for item in spr.get("items", [])
+            if "id" in item and "bounds" in item
+        }
+        cap_changed = False
+        for aname, (idx_cap_cmd, used_h) in fig_cap_track.items():
+            cid = results[idx_cap_cmd].get("id")
+            if cid in bounds_by_id:
+                b = bounds_by_id[cid]
+                fitted_h = round(b[3] - b[1], 1)
+                if abs(fitted_h - used_h) > 1.5:
+                    measured_cap_h[aname] = fitted_h
+                    cap_changed = True
+
         if b_over:
             total_pages += 1
+            continue
+        if cap_changed:
             continue
         print(f"BUILT {out_dc} ({total_pages} pages) | links={len(hl)} | preflight errors={pf['errors']} warnings={pf['warnings']}")
         if pf["issues"]:
