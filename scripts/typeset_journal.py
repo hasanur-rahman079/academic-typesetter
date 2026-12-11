@@ -411,7 +411,11 @@ def add_common_setup(steps, profile, doc_title, page_count, footer_citation):
     sans = profile["typography"]["sans_family"]
     body_size = profile["typography"]["body_size"]
     body_lead = profile["typography"]["body_leading"]
-    italic_pat = r"\b(?:" + "|".join(profile["typography"]["italic_grep_terms"]) + r")\b"
+    # Don't put a trailing \b after terms ending in a literal period (e.g. "et al\.") — a dot is \W so \.\b fails before spaces!
+    italic_pat = "|".join(
+        (rf"\b{t}" if t.endswith(r"\.") else rf"\b{t}\b")
+        for t in profile["typography"]["italic_grep_terms"]
+    )
 
     add_cmd(steps, "file.new", {
         "preset": lay["preset"],
@@ -461,16 +465,23 @@ def add_common_setup(steps, profile, doc_title, page_count, footer_citation):
     lic_name_re = re.escape(profile["license"]["name"])
 
     para_styles = [
-        ("JAR Masthead Title", {"align": "center", "hyphenate": False, "spaceAfter": 2.4}, {
-            "fontFamily": serif, "fontStyle": "Bold", "size": 12.0,
-            "leading": {"kind": "points", "value": 14.4}, "fill": "JAR Primary",
+        ("JAR Masthead Title", {"align": "center", "hyphenate": False, "spaceAfter": 1.6}, {
+            "fontFamily": serif, "fontStyle": "Bold", "size": 13.8,
+            "leading": {"kind": "points", "value": 15.8}, "fill": "JAR Primary",
+        }),
+        ("JAR Masthead Issue", {"align": "center", "hyphenate": False, "spaceAfter": 1.4}, {
+            "fontFamily": sans, "fontStyle": "Semibold", "size": 8.5,
+            "leading": {"kind": "points", "value": 11.4}, "fill": "[Black]",
         }),
         ("JAR Masthead Meta", {
-            "align": "center", "hyphenate": False, "spaceAfter": 1.6,
-            "grepStyles": [{"style": "Citation", "pattern": r"doi:.*$"}],
+            "align": "center", "hyphenate": False, "spaceAfter": 0.0,
+            "grepStyles": [
+                {"style": "Citation", "pattern": r"(?:https?://|www\.)\S+"},
+                {"style": "Citation", "pattern": r"doi:\s*\S+"},
+            ],
         }, {
-            "fontFamily": sans, "fontStyle": "Regular", "size": 8.0,
-            "leading": {"kind": "points", "value": 11.4}, "fill": "[Black]",
+            "fontFamily": sans, "fontStyle": "Regular", "size": 7.9,
+            "leading": {"kind": "points", "value": 10.8}, "fill": "[Black]",
         }),
         ("JAR Article Type", {"align": "left", "hyphenate": False}, {
             "fontFamily": sans, "fontStyle": "Bold", "size": 8.5,
@@ -530,6 +541,8 @@ def add_common_setup(steps, profile, doc_title, page_count, footer_citation):
                 {"style": "DOI Link", "pattern": r"(?:https?://|www\.)\S+"},
                 {"style": "Citation", "pattern": lic_name_re},
                 {"style": "Italic", "pattern": short_journal_re},
+                {"style": "Italic", "pattern": r"\bet al\."},
+                {"style": "Label Sans Primary Bold", "pattern": r"^eISSN:"},
             ],
         }, {
             "fontFamily": serif, "fontStyle": "Regular", "size": 6.8,
@@ -646,7 +659,10 @@ def add_common_setup(steps, profile, doc_title, page_count, footer_citation):
             "fontFamily": sans, "fontStyle": "Semibold", "size": 8.0,
             "leading": {"kind": "points", "value": 10.5}, "fill": "GBBRN Publisher",
         }),
-        ("JAR Footer Mid", {"align": "right", "hyphenate": False}, {
+        ("JAR Footer Mid", {
+            "align": "right", "hyphenate": False,
+            "grepStyles": [{"style": "Italic", "pattern": r"\bet al\."}],
+        }, {
             "fontFamily": serif, "fontStyle": "Regular", "size": 8.2,
             "leading": {"kind": "points", "value": 10.5}, "fill": "[Black]",
         }),
@@ -725,15 +741,23 @@ def add_page1_frontmatter(steps, profile, meta):
     jar_logo_path = resolve_asset(profile["assets"].get("journal_logo", ""))
     pub_logo_path = resolve_asset(profile["assets"].get("publisher_logo", ""))
 
-    # === 1. Top Masthead: Symmetric 3-Zone Architectural Lockup — JAR (Left) | Centered Meta | GBBRN (Right) ===
-    mast_top = lay.get("masthead_top_y", 52.0)
-    logo_h = 44.0
-    jar_w = 94.0 if jar_logo_path else 0.0
-    pub_w = 106.0 if pub_logo_path else 0.0
+    # === 1. Top Masthead: Top & Bottom Branded Rules Framing JAR (Left) | Soft-Tinted Meta (Center) | GBBRN (Right) ===
+    mast_top = lay.get("masthead_top_y", 54.0)
+    logo_h = 52.0
+    jar_w = 92.0 if jar_logo_path else 0.0
+    pub_w = 100.0 if pub_logo_path else 0.0
+
+    # Top matching brand rule above the 3-zone masthead
+    top_rule_y = mast_top - 8.0  # 46.0
+    accent_end = (ml + jar_w + 8.0) if jar_logo_path else (ml + 104.0)
+    idx_top_r = add_cmd(steps, "line.create", {"spread": 0, "a": [ml, top_rule_y], "b": [full_r, top_rule_y]})
+    add_cmd(steps, "object.stroke", {"ids": [f"${idx_top_r}.id"], "swatch": "JAR Primary", "weight": 1.0})
+    idx_top_a = add_cmd(steps, "line.create", {"spread": 0, "a": [ml, top_rule_y], "b": [accent_end, top_rule_y]})
+    add_cmd(steps, "object.stroke", {"ids": [f"${idx_top_a}.id"], "swatch": "GBBRN Publisher", "weight": 2.2})
 
     if jar_logo_path:
         idx_jl = add_cmd(steps, "frame.create", {
-            "spread": 0, "rect": [ml, mast_top, ml + jar_w, mast_top + logo_h], "content": "graphic",
+            "spread": 0, "rect": [ml, mast_top + 1.0, ml + jar_w, mast_top + logo_h - 1.0], "content": "graphic",
         })
         add_cmd(steps, "file.place", {"path": jar_logo_path, "frame": f"${idx_jl}.id", "embed": True})
         add_cmd(steps, "object.fittingOptions", {"ids": [f"${idx_jl}.id"], "fitting": "fitProportionally", "align": 3})
@@ -741,48 +765,45 @@ def add_page1_frontmatter(steps, profile, meta):
 
     if pub_logo_path:
         idx_pl = add_cmd(steps, "frame.create", {
-            "spread": 0, "rect": [full_r - pub_w, mast_top + 1.5, full_r, mast_top + logo_h - 1.5], "content": "graphic",
+            "spread": 0, "rect": [full_r - pub_w, mast_top + 2.0, full_r, mast_top + logo_h - 2.0], "content": "graphic",
         })
         add_cmd(steps, "file.place", {"path": pub_logo_path, "frame": f"${idx_pl}.id", "embed": True})
         add_cmd(steps, "object.fittingOptions", {"ids": [f"${idx_pl}.id"], "fitting": "fitProportionally", "align": 5})
         add_cmd(steps, "hyperlink.create", {"url": profile["publisher"]["website"], "ids": [f"${idx_pl}.id"]})
 
-    # Balanced vertical hairlines framing centered journal title & metadata with generous breathing room
-    pad_logo = 10.0
-    pad_text = 10.0
-    div_l_x = ml + jar_w + pad_logo
-    div_r_x = full_r - pub_w - pad_logo
-    text_x0 = div_l_x + pad_text if jar_logo_path else ml
-    text_x1 = div_r_x - pad_text if pub_logo_path else full_r
-    if jar_logo_path:
-        idx_vsepl = add_cmd(steps, "line.create", {"spread": 0, "a": [div_l_x, mast_top + 4.0], "b": [div_l_x, mast_top + logo_h - 4.0]})
-        add_cmd(steps, "object.stroke", {"ids": [f"${idx_vsepl}.id"], "swatch": "JAR Rule", "weight": 0.65})
-    if pub_logo_path:
-        idx_vsepr = add_cmd(steps, "line.create", {"spread": 0, "a": [div_r_x, mast_top + 4.0], "b": [div_r_x, mast_top + logo_h - 4.0]})
-        add_cmd(steps, "object.stroke", {"ids": [f"${idx_vsepr}.id"], "swatch": "JAR Rule", "weight": 0.65})
+    # Clean light-tinted center column (soft JAR Tint directly behind text — no heavy white inner box!)
+    gap_side = 10.0
+    text_x0 = (ml + jar_w + gap_side) if jar_logo_path else ml
+    text_x1 = (full_r - pub_w - gap_side) if pub_logo_path else full_r
 
+    site_disp = profile["journal"]["website_display"]
     mast_lines = [
         profile["journal"]["name"],
         meta["issue_line"],
-        f"{meta['issn_line']}  |  {meta['doi_line']}",
+        f"Homepage: {site_disp}  |  {meta['doi_line']}",
     ]
     mast_text, mast_spans = byte_spans_for_paragraphs(mast_lines)
     idx_mast = add_cmd(steps, "frame.create", {
         "spread": 0, "rect": [text_x0, mast_top, text_x1, mast_top + logo_h],
         "content": "text", "text": mast_text,
     })
-    add_cmd(steps, "object.textFrameOptions", {"ids": [f"${idx_mast}.id"], "verticalJustification": "center", "inset": [0.0, 2.0, 0.0, 2.0]})
+    add_cmd(steps, "object.fill", {"ids": [f"${idx_mast}.id"], "swatch": "JAR Tint"})
+    add_cmd(steps, "object.stroke", {"ids": [f"${idx_mast}.id"], "swatch": "[None]", "weight": 0.0})
+    add_cmd(steps, "object.cornerOptions", {"ids": [f"${idx_mast}.id"], "shape": "rounded", "size": 5.0})
+    add_cmd(steps, "object.textFrameOptions", {"ids": [f"${idx_mast}.id"], "verticalJustification": "center", "inset": [4.0, 6.0, 4.0, 6.0]})
     add_cmd(steps, "text.select", {"story": f"${idx_mast}.story", "anchor": mast_spans[0][0], "focus": mast_spans[0][1]})
     add_cmd(steps, "style.paragraph.apply", {"name": "JAR Masthead Title"})
-    add_cmd(steps, "text.select", {"story": f"${idx_mast}.story", "anchor": mast_spans[1][0], "focus": mast_spans[2][1]})
+    add_cmd(steps, "text.select", {"story": f"${idx_mast}.story", "anchor": mast_spans[1][0], "focus": mast_spans[1][1]})
+    add_cmd(steps, "style.paragraph.apply", {"name": "JAR Masthead Issue"})
+    add_cmd(steps, "text.select", {"story": f"${idx_mast}.story", "anchor": mast_spans[2][0], "focus": mast_spans[2][1]})
     add_cmd(steps, "style.paragraph.apply", {"name": "JAR Masthead Meta"})
+    link_regex_in_story(steps, f"${idx_mast}.story", mast_text, re.escape(site_disp), lambda _: profile["journal"]["website"])
     link_regex_in_story(steps, f"${idx_mast}.story", mast_text, r"doi:\s*\S+", lambda _: meta["doi_url"])
 
-    # Full-width brand header rule with generous air above & below; teal accent aligns cleanly under JAR logo
-    rule_y = mast_top + logo_h + 11.0  # 107.0
+    # Bottom matching brand rule below the 3-zone masthead
+    rule_y = mast_top + logo_h + 8.0  # 108.0
     idx_tr = add_cmd(steps, "line.create", {"spread": 0, "a": [ml, rule_y], "b": [full_r, rule_y]})
     add_cmd(steps, "object.stroke", {"ids": [f"${idx_tr}.id"], "swatch": "JAR Primary", "weight": 1.0})
-    accent_end = div_l_x if jar_logo_path else ml + 104.0
     idx_ta = add_cmd(steps, "line.create", {"spread": 0, "a": [ml, rule_y], "b": [accent_end, rule_y]})
     add_cmd(steps, "object.stroke", {"ids": [f"${idx_ta}.id"], "swatch": "GBBRN Publisher", "weight": 2.2})
 
@@ -926,9 +947,10 @@ def add_page1_frontmatter(steps, profile, meta):
             add_cmd(steps, "object.fittingOptions", {"ids": [f"${idx_cm}.id"], "fitting": "fitProportionally", "align": 4})
             add_cmd(steps, "hyperlink.create", {"url": meta["crossmark_url"], "ids": [f"${idx_cm}.id"]})
 
-    # License + How to Cite + Academic Editor cleanly aligned inside sidebar
+    # License + eISSN (between Article History/License and How to Cite) + How to Cite + Academic Editor
     side2_paras = [
         profile["license"]["statement"].format(year=meta["year"]),
+        meta["issn_line"],
         "HOW TO CITE",
         meta["citation_text"],
         "ACADEMIC EDITOR",
@@ -936,18 +958,21 @@ def add_page1_frontmatter(steps, profile, meta):
     ]
     side2_text, side2_spans = byte_spans_for_paragraphs(side2_paras)
     idx_s2 = add_cmd(steps, "frame.create", {
-        "spread": 0, "rect": [side_l, badge_y + badge_block_h + 7.0, side_r, band_bottom + 20.0], "content": "text", "text": side2_text,
+        "spread": 0, "rect": [side_l, badge_y + badge_block_h + 6.0, side_r, band_bottom + 24.0], "content": "text", "text": side2_text,
     })
     for idx_p, style_name in [
-        (0, "JAR Sidebar Body"), (1, "JAR Sidebar Heading"), (2, "JAR Sidebar Body"),
-        (3, "JAR Sidebar Heading"), (4, "JAR Sidebar Body"),
+        (0, "JAR Sidebar Body"), (1, "JAR Sidebar Body"), (2, "JAR Sidebar Heading"), (3, "JAR Sidebar Body"),
+        (4, "JAR Sidebar Heading"), (5, "JAR Sidebar Body"),
     ]:
         add_cmd(steps, "text.select", {"story": f"${idx_s2}.story", "anchor": side2_spans[idx_p][0], "focus": side2_spans[idx_p][1]})
         add_cmd(steps, "style.paragraph.apply", {"name": style_name})
+    # Give eISSN clean subtle vertical separation between License and HOW TO CITE
+    add_cmd(steps, "text.select", {"story": f"${idx_s2}.story", "anchor": side2_spans[1][0], "focus": side2_spans[1][1]})
+    add_cmd(steps, "type.para", {"attrs": {"spaceBefore": 5.0, "spaceAfter": 1.0}})
     # Bold the Academic Editor's name (first line of editor block) cleanly like JAVAR
     ed_first_line = meta["editor_text"].split("\n")[0]
     if ed_first_line:
-        e0 = side2_spans[4][0]
+        e0 = side2_spans[5][0]
         e1 = e0 + len(ed_first_line.encode("utf-8"))
         add_cmd(steps, "text.select", {"story": f"${idx_s2}.story", "anchor": e0, "focus": e1})
         add_cmd(steps, "style.character.apply", {"name": "Label Black Bold"})
@@ -1068,15 +1093,24 @@ def run_template_mode(profile, out_dc, pdf_path="", render_dir=""):
 
     total_pages = 3
     steps = []
-    footer_citation = f"Author et al. / {profile['journal']['short_name']}, Vol(Issue): 1–XX, Month Year"
+    cont_pub = profile["journal"].get("continuous_publication", False)
+    footer_citation = (
+        f"Author et al. / {profile['journal']['short_name']}, Vol(Issue): X, Month Year"
+        if cont_pub
+        else f"Author et al. / {profile['journal']['short_name']}, Vol(Issue): 1–XX, Month Year"
+    )
     add_common_setup(steps, profile, f"{profile['journal']['name']} — Reusable Manuscript Template", total_pages, footer_citation)
 
     authors_list = [("First Author", "1,2"), ("Second Author", "1*"), ("Third Author", "2"), ("Corresponding Author", "1,3#")]
     authors_text, sup_spans, author_orcids = build_authors_text_and_spans(authors_list, {})
 
     meta = {
-        "year": "2026",
-        "issue_line": "Month Year | Volume X | Issue X | Pages 1–XX.",
+        "year": "2027",
+        "issue_line": (
+            "Month Year | Volume X | Issue X | Number: X"
+            if cont_pub
+            else "Month Year | Volume X | Issue X | Pages 1–XX."
+        ),
         "issn_line": profile["journal"]["issn_online"],
         "doi_line": f"doi: {profile['journal']['doi_prefix']}.YYYY.XXXX",
         "doi_url": f"https://doi.org/{profile['journal']['doi_prefix']}.YYYY.XXXX",
@@ -1092,7 +1126,7 @@ def run_template_mode(profile, out_dc, pdf_path="", render_dir=""):
             "3.\tDepartment Name, University or Research Institute, City Postal Code, Country",
         ],
         "correspondence_line": "#Correspondence: Corresponding Author (corresponding@institution.edu)   |   *Equal contribution",
-        "band_bottom": 564.0,
+        "band_bottom": 578.0,
         "abstract": (
             "Provide a concise, structured or unstructured abstract of 150–250 words summarizing the background, "
             "objectives, key findings or mechanistic insights, and translational significance of the manuscript. "
@@ -1101,14 +1135,18 @@ def run_template_mode(profile, out_dc, pdf_path="", render_dir=""):
         ),
         "keywords": "Keywords: Autophagy; Keyword 2; Keyword 3; Keyword 4; Keyword 5.",
         "history_text": "Received: Month DD, YYYY\nRevised: Month DD, YYYY\nAccepted: Month DD, YYYY\nPublished: Month DD, YYYY",
-        "citation_text": f"Author A, Author B, Author C. Manuscript Title. {profile['journal']['short_name']} YYYY; Vol(Issue):1–XX.\nhttps://doi.org/{profile['journal']['doi_prefix']}.YYYY.XXXX",
+        "citation_text": (
+            f"Author A, Author B, Author C. Manuscript Title. {profile['journal']['short_name']} YYYY; Vol(Issue):X.\nhttps://doi.org/{profile['journal']['doi_prefix']}.YYYY.XXXX"
+            if cont_pub
+            else f"Author A, Author B, Author C. Manuscript Title. {profile['journal']['short_name']} YYYY; Vol(Issue):1–XX.\nhttps://doi.org/{profile['journal']['doi_prefix']}.YYYY.XXXX"
+        ),
         "editor_text": profile["journal"]["default_editor"],
     }
     p1_body_top = add_page1_frontmatter(steps, profile, meta)
 
     tpl_body = [
         ("JAR H1 First", "1. Introduction"),
-        ("JAR Body First", "Replace this placeholder with the opening paragraph of your manuscript. Body text spans the full printable width (491 pt) for clean, modern readability across screens and print. In-text citations such as [1,2] and figure callouts like Figure 1 are automatically styled and hyperlinked."),
+        ("JAR Body First", "Replace this placeholder with the opening paragraph of your manuscript. Body text spans the full printable width (487 pt) for clean, modern readability across screens and print. In-text citations such as [1,2] and figure callouts like Figure 1 are automatically styled and hyperlinked."),
         ("JAR Body", "Subsequent paragraphs use a clean 16 pt first-line indent. Insert additional pages as needed—the A-Parent master page automatically supplies the branded footer rule, www.gbbrn.org/jar link, running citation, and page number."),
         ("JAR H1", "2. Main Section Heading"),
         ("JAR Body First", "Present core mechanistic evidence or review synthesis here [3]. Both in vitro and in vivo terms are italicized automatically via GREP styles."),
@@ -1230,8 +1268,10 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
 
     vol = meta_overrides.get("volume", "1")
     issue = meta_overrides.get("issue", "1")
-    month = meta_overrides.get("month", "December")
-    year = meta_overrides.get("year", "2026")
+    month = meta_overrides.get("month", "January")
+    year = meta_overrides.get("year", "2027")
+    cont_pub = profile["journal"].get("continuous_publication", False) or ("article_number" in meta_overrides)
+    article_num = str(meta_overrides.get("article_number", "1"))
     doi = meta_overrides.get("doi", f"{profile['journal']['doi_prefix']}.{year}.0101")
     orcid_map = meta_overrides.get("orcids", {})
 
@@ -1271,9 +1311,11 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
             f"{n.split()[-1]} {''.join(p[0] for p in n.split()[:-1])}".strip()
             for n, _ in parsed["authors"]
         )
+        issue_tail = f"Number: {article_num}" if cont_pub else f"Pages 1–{total_pages}."
+        cite_locator = article_num if cont_pub else f"1–{total_pages}"
         meta = {
             "year": year,
-            "issue_line": f"{month} {year} | Volume {vol} | Issue {issue} | Pages 1–{total_pages}.",
+            "issue_line": f"{month} {year} | Volume {vol} | Issue {issue} | {issue_tail}",
             "issn_line": meta_overrides.get("issn", profile["journal"]["issn_online"]),
             "doi_line": f"doi: {doi}",
             "doi_url": meta_overrides.get("doi_url", f"https://doi.org/{doi}"),
@@ -1293,7 +1335,7 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
             ),
             "citation_text": (
                 f"{cite_authors}. {parsed['title']}. "
-                f"{profile['journal']['short_name']} {year}; {vol}({issue}):1–{total_pages}.\nhttps://doi.org/{doi}"
+                f"{profile['journal']['short_name']} {year}; {vol}({issue}):{cite_locator}.\nhttps://doi.org/{doi}"
             ),
             "editor_text": meta_overrides.get("editor", profile["journal"]["default_editor"]),
         }
@@ -1302,7 +1344,7 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
                 meta[k] = meta_overrides[k]
 
         steps = []
-        footer_citation = f"{first_surname} et al. / {profile['journal']['short_name']}, {vol}({issue}): 1–{total_pages}, {month} {year}"
+        footer_citation = f"{first_surname} et al. / {profile['journal']['short_name']}, {vol}({issue}): {cite_locator}, {month} {year}"
         add_common_setup(steps, profile, os.path.splitext(os.path.basename(out_dc))[0], total_pages, footer_citation)
         p1_body_top = add_page1_frontmatter(steps, profile, meta)
 

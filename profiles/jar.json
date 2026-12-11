@@ -1,6 +1,6 @@
 {
   "slug": "jar",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "journal": {
     "name": "Journal of Autophagy Reviews",
     "short_name": "J. Autophagy Rev.",
@@ -8,6 +8,7 @@
     "website": "https://www.gbbrn.org/jar",
     "website_display": "www.gbbrn.org/jar",
     "doi_prefix": "10.xxxxx/jar",
+    "continuous_publication": true,
     "default_article_type": "REVIEW ARTICLE",
     "default_editor": "Editorial Board\nJournal of Autophagy Reviews\nGBBRN (www.gbbrn.org)"
   },
@@ -45,7 +46,7 @@
     "preset": "A4",
     "style": "full-width-single-column",
     "margins": { "top": 56.0, "bottom": 64.0, "left": 54.0, "right": 54.0 },
-    "masthead_top_y": 52.0,
+    "masthead_top_y": 54.0,
     "abstract_right_x": 404.0,
     "sidebar_left_x": 420.0,
     "footer_rule_y": 774.0,

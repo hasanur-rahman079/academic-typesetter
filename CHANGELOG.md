@@ -3,6 +3,16 @@
 All notable changes to **academic-typesetter** will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-11
+
+### Changed
+- **Framed Soft-Tinted Masthead:** Added a matching top branded border rule above the 3-zone Page 1 masthead, applied a light rounded `JAR Tint` background to the center journal-info column (no heavy inner white box), and enhanced typography sizing (`13.8 pt` journal title, `8.5 pt` semibold issue line).
+- **Homepage & Continuous Publication Support:** Replaced `eISSN` in the masthead with hyperlinked `Homepage: www.gbbrn.org/jar | doi: ...`, moved `eISSN: XXXX-XXXX` cleanly into the right sidebar between the License/Article History block and `HOW TO CITE`, and added `continuous_publication: true` + `article_number` support (`Number: N` in masthead, `Vol(Issue): N` in How to Cite and running footer).
+- **Universal Italic `et al.`:** Added italic `et al.` GREP styling to the running footer (`JAR Footer Mid`) and right sidebar (`JAR Sidebar Body`).
+
+### Fixed
+- **Regex Word-Boundary Bug on `et al.`:** Removed the trailing `\b` after terms ending in a literal period (`et al\.`) in `italic_pat` so `et al.` followed by spaces is italicized everywhere (body, abstract, captions, references, and footers).
+
 ## [1.2.2] - 2026-12-11
 
 ### Changed
