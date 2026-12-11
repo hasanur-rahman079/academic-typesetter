@@ -3,6 +3,16 @@
 All notable changes to **academic-typesetter** will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-11
+
+### Changed
+- **Symmetric 3-Zone Top Masthead:** Updated Page 1 masthead to display the new JAR emblem on the left, centered journal title and metadata framed between subtle vertical hairlines in the middle, and the new GBBRN Open Access Publishing logo on the right, with pure `#FFFFFF` backgrounds and generous breathing room.
+- **Horizontal Crossmark in Article Type Row:** Added `crossmark_placement: "article_type_row"` support and official horizontal Crossmark badge (`assets/badges/crossmark-horizontal-srgb.png`) aligned flush-right on the `REVIEW ARTICLE` row, keeping the CC BY 4.0 badge solo in the right metadata sidebar.
+- **Balanced 4-Side Print Margins:** Expanded top (`52 pt` Page 1 / `56 pt` body pages), left/right (`54 pt`), and bottom (`50 pt` below footer text, `footer_rule_y: 774 pt`) print margins for crisp, uniform A4 physical printing.
+
+### Fixed
+- **Reference Anchor Byte-Offset Safety:** Inserted named `ref-N` anchors in reverse order after paragraph styling and external URL linking so the final reference never loses styling or link bounds.
+
 ## [1.1.1] - 2026-12-08
 
 ### Changed

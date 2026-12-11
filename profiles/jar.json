@@ -1,6 +1,6 @@
 {
   "slug": "jar",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "journal": {
     "name": "Journal of Autophagy Reviews",
     "short_name": "J. Autophagy Rev.",
@@ -44,16 +44,18 @@
   "layout": {
     "preset": "A4",
     "style": "full-width-single-column",
-    "margins": { "top": 44.0, "bottom": 58.0, "left": 52.0, "right": 52.0 },
-    "abstract_right_x": 408.0,
-    "sidebar_left_x": 424.0,
-    "footer_rule_y": 796.0,
-    "body_bottom_y": 780.0
+    "margins": { "top": 56.0, "bottom": 64.0, "left": 54.0, "right": 54.0 },
+    "masthead_top_y": 52.0,
+    "abstract_right_x": 404.0,
+    "sidebar_left_x": 420.0,
+    "footer_rule_y": 774.0,
+    "body_bottom_y": 758.0
   },
   "assets": {
-    "journal_logo": "assets/jar/jar-logo-new-srgb.jpg",
-    "publisher_logo": "assets/jar/gbbrn-logo-new-srgb.jpg",
-    "crossmark_badge": "assets/badges/crossmark-srgb.png",
+    "journal_logo": "assets/jar/jar-logo-v2-srgb.jpg",
+    "publisher_logo": "assets/jar/gbbrn-logo-v2-srgb.jpg",
+    "crossmark_badge": "assets/badges/crossmark-horizontal-srgb.png",
+    "crossmark_placement": "article_type_row",
     "cc_by_badge": "assets/badges/cc-by-srgb.png",
     "orcid_icon": "assets/badges/orcid-srgb.png"
   }
