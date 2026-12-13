@@ -982,7 +982,7 @@ def add_page1_frontmatter(steps, profile, meta):
     return band_bottom + 16.0  # Full-width 1. Introduction begins cleanly underneath!
 
 
-def add_figure_block(steps, profile, spread_idx, img_path, img_w_px, img_h_px, caption_text, anchor_name, exact_cap_h=None):
+def add_figure_block(steps, profile, spread_idx, img_path, img_w_px, img_h_px, caption_text, anchor_name, exact_cap_h=None, max_img_h=270.0):
     lay = profile["layout"]
     ml = lay["margins"]["left"]
     mt = lay["margins"]["top"]
@@ -991,7 +991,6 @@ def add_figure_block(steps, profile, spread_idx, img_path, img_w_px, img_h_px, c
 
     pad = 6.0
     inner_w = box_w - 2 * pad
-    max_img_h = 270.0
     aspect = img_h_px / max(1, img_w_px)
     img_h = min(inner_w * aspect, max_img_h)
     img_w = img_h / aspect
@@ -1266,6 +1265,13 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
     media_dir = os.path.join(os.path.dirname(os.path.abspath(out_dc)), "assets")
     parsed = parse_docx(docx_path, media_dir)
 
+    # Allow manuscript-specific extra italic GREP terms (e.g. "de novo", "S\\. cerevisiae")
+    extra_italics = meta_overrides.get("extra_italic_terms") or []
+    if extra_italics:
+        profile = json.loads(json.dumps(profile))
+        profile["typography"]["italic_grep_terms"] = list(profile["typography"]["italic_grep_terms"]) + list(extra_italics)
+
+    fig_max_h_map = {str(k): float(v) for k, v in (meta_overrides.get("fig_max_h") or {}).items()}
     vol = meta_overrides.get("volume", "1")
     issue = meta_overrides.get("issue", "1")
     month = meta_overrides.get("month", "January")
@@ -1275,7 +1281,14 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
     doi = meta_overrides.get("doi", f"{profile['journal']['doi_prefix']}.{year}.0101")
     orcid_map = meta_overrides.get("orcids", {})
 
-    first_surname = parsed["authors"][0][0].split()[-1] if parsed["authors"] else "Author"
+    surnames = [n.split()[-1] for n, _ in parsed["authors"]] if parsed["authors"] else ["Author"]
+    if len(surnames) == 1:
+        footer_authors = surnames[0]
+    elif len(surnames) == 2:
+        footer_authors = f"{surnames[0]} and {surnames[1]}"
+    else:
+        footer_authors = f"{surnames[0]} et al."
+    first_surname = surnames[0]
     authors_text, sup_spans, author_orcids = build_authors_text_and_spans(parsed["authors"], orcid_map)
 
     # Append standard Autophagy Reports-style back-matter sections AND References into ONE seamless full-width flow!
@@ -1328,7 +1341,7 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
             "affiliations": parsed["affiliations"],
             "correspondence_line": parsed["correspondence"],
             "abstract": parsed["abstract"],
-            "keywords": parsed["keywords"],
+            "keywords": meta_overrides.get("keywords") or parsed["keywords"],
             "history_text": meta_overrides.get(
                 "history",
                 f"Received: Nov 14, {year}\nRevised: Nov 28, {year}\nAccepted: Dec 04, {year}\nPublished: Dec 08, {year}",
@@ -1344,7 +1357,7 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
                 meta[k] = meta_overrides[k]
 
         steps = []
-        footer_citation = f"{first_surname} et al. / {profile['journal']['short_name']}, {vol}({issue}): {cite_locator}, {month} {year}"
+        footer_citation = f"{footer_authors} / {profile['journal']['short_name']}, {vol}({issue}): {cite_locator}, {month} {year}"
         add_common_setup(steps, profile, os.path.splitext(os.path.basename(out_dc))[0], total_pages, footer_citation)
         p1_body_top = add_page1_frontmatter(steps, profile, meta)
 
@@ -1364,9 +1377,11 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
             top_y = mt
             if sp in fig_pages:
                 fp, wpx, hpx, cap, aname = fig_pages[sp]
+                fnum_key = aname.replace("fig-", "")
                 top_y, idx_cap_cmd, used_cap_h = add_figure_block(
                     steps, profile, sp, fp, wpx, hpx, cap, aname,
                     exact_cap_h=measured_cap_h.get(aname),
+                    max_img_h=fig_max_h_map.get(fnum_key, 270.0),
                 )
                 fig_cap_track[aname] = (idx_cap_cmd, used_cap_h)
             b_y = (disc_y - 14.0) if sp == total_pages - 1 else body_bottom
@@ -1444,7 +1459,7 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
             print("  PREFLIGHT ISSUES:", pf["issues"])
         break
 
-    export_and_validate(out_dc, pdf_path, parsed["title"], f"{first_surname} et al.", render_dir)
+    export_and_validate(out_dc, pdf_path, parsed["title"], footer_authors, render_dir)
 
 
 def main():

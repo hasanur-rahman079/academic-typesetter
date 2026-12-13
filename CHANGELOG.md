@@ -3,6 +3,14 @@
 All notable changes to **academic-typesetter** will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.2] - 2026-12-14
+
+### Added
+- Support for per-manuscript `--meta` overrides: `keywords`, `extra_italic_terms` (appended to profile italic GREP terms), and `fig_max_h` (per-figure max image height map).
+
+### Fixed
+- **Single- & Dual-Author Running Footer:** Properly formats running footer author strings as `Surname` (1 author), `Surname1 and Surname2` (2 authors), or `Surname et al.` (3+ authors), instead of appending `et al.` to sole-author articles.
+
 ## [1.3.1] - 2026-12-14
 
 ### Changed
