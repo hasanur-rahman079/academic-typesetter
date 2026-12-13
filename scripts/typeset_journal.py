@@ -1094,9 +1094,9 @@ def run_template_mode(profile, out_dc, pdf_path="", render_dir=""):
     steps = []
     cont_pub = profile["journal"].get("continuous_publication", False)
     footer_citation = (
-        f"Author et al. / {profile['journal']['short_name']}, Vol(Issue): X, Month Year"
+        f"Author A et al. / {profile['journal']['short_name']}, Vol(Issue): X, Month Year"
         if cont_pub
-        else f"Author et al. / {profile['journal']['short_name']}, Vol(Issue): 1–XX, Month Year"
+        else f"Author A et al. / {profile['journal']['short_name']}, Vol(Issue): 1–XX, Month Year"
     )
     add_common_setup(steps, profile, f"{profile['journal']['name']} — Reusable Manuscript Template", total_pages, footer_citation)
 
@@ -1281,14 +1281,17 @@ def run_typeset_mode(profile, docx_path, out_dc, meta_overrides, pdf_path="", re
     doi = meta_overrides.get("doi", f"{profile['journal']['doi_prefix']}.{year}.0101")
     orcid_map = meta_overrides.get("orcids", {})
 
-    surnames = [n.split()[-1] for n, _ in parsed["authors"]] if parsed["authors"] else ["Author"]
-    if len(surnames) == 1:
-        footer_authors = surnames[0]
-    elif len(surnames) == 2:
-        footer_authors = f"{surnames[0]} and {surnames[1]}"
+    # Format authors in Vancouver/PubMed "Surname Initials" style (e.g., "Rahman MA", "Mazumder A et al.")
+    short_authors = [
+        f"{n.split()[-1]} {''.join(p[0] for p in n.split()[:-1])}".strip()
+        for n, _ in parsed["authors"]
+    ] if parsed["authors"] else ["Author A"]
+    if len(short_authors) == 1:
+        footer_authors = short_authors[0]
+    elif len(short_authors) == 2:
+        footer_authors = f"{short_authors[0]} and {short_authors[1]}"
     else:
-        footer_authors = f"{surnames[0]} et al."
-    first_surname = surnames[0]
+        footer_authors = f"{short_authors[0]} et al."
     authors_text, sup_spans, author_orcids = build_authors_text_and_spans(parsed["authors"], orcid_map)
 
     # Append standard Autophagy Reports-style back-matter sections AND References into ONE seamless full-width flow!

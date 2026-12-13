@@ -3,6 +3,11 @@
 All notable changes to **academic-typesetter** will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.3] - 2026-12-14
+
+### Changed
+- **Running Footer Author Format (`Surname Initials`):** Upgraded running footer author labels to Vancouver/PubMed `Surname Initials` format matching `HOW TO CITE` — `Rahman MA` (1 author), `Rahman MA and Mazumder A` (2 authors), `Mazumder A et al.` (3+ authors, with *`et al.`* italicized).
+
 ## [1.3.2] - 2026-12-14
 
 ### Added
