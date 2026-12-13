@@ -880,11 +880,11 @@ def add_page1_frontmatter(steps, profile, meta):
     link_regex_in_story(steps, f"${idx_aff}.story", aff_text, r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", lambda e: f"mailto:{e}")
 
     # === 3. Middle Band: Abstract Card (Left) + Metadata Sidebar ===
-    band_top = aff_bottom + 12.0
+    band_top = aff_bottom + 11.0
     abs_lines = math.ceil(len(meta["abstract"]) / 61)
     kw_lines = max(1, math.ceil(len(meta["keywords"]) / 58)) if meta["keywords"] else 0
-    min_band_h = max(276.0, 68.0 + abs_lines * 12.1 + kw_lines * 11.6)
-    max_band_bot = lay["body_bottom_y"] - 92.0  # Always leave room for 1. Introduction + balanced bottom margin
+    min_band_h = max(268.0, 62.0 + abs_lines * 12.1 + kw_lines * 11.6)
+    max_band_bot = lay["body_bottom_y"] - 82.0  # Always leave room for 1. Introduction + balanced bottom margin
     band_bottom = meta.get("band_bottom", min(max_band_bot, band_top + min_band_h))
 
     abs_paras = ["ABSTRACT", meta["abstract"]] + ([meta["keywords"]] if meta["keywords"] else [])
@@ -979,7 +979,7 @@ def add_page1_frontmatter(steps, profile, meta):
     link_regex_in_story(steps, f"${idx_s2}.story", side2_text, re.escape(profile["license"]["name"]), lambda _: profile["license"]["url"])
     link_regex_in_story(steps, f"${idx_s2}.story", side2_text, r"(?:https?://|www\.)\S+", lambda u: (u if u.startswith("http") else f"https://{u}").rstrip(".,;"))
 
-    return band_bottom + 18.0  # Full-width 1. Introduction begins cleanly underneath!
+    return band_bottom + 16.0  # Full-width 1. Introduction begins cleanly underneath!
 
 
 def add_figure_block(steps, profile, spread_idx, img_path, img_w_px, img_h_px, caption_text, anchor_name, exact_cap_h=None):
@@ -1126,7 +1126,7 @@ def run_template_mode(profile, out_dc, pdf_path="", render_dir=""):
             "3.\tDepartment Name, University or Research Institute, City Postal Code, Country",
         ],
         "correspondence_line": "#Correspondence: Corresponding Author (corresponding@institution.edu)   |   *Equal contribution",
-        "band_bottom": 578.0,
+        "band_bottom": 590.0,
         "abstract": (
             "Provide a concise, structured or unstructured abstract of 150–250 words summarizing the background, "
             "objectives, key findings or mechanistic insights, and translational significance of the manuscript. "

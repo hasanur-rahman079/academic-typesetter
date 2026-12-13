@@ -3,6 +3,11 @@
 All notable changes to **academic-typesetter** will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-14
+
+### Changed
+- **Refined Top Print Margin (`58 pt` / `~20.5 mm`):** Raised Page 1 `masthead_top_y` from `54 pt` → `66 pt` (placing the top masthead border rule at `58 pt`) and matched Pages 2+ `margins.top` to `58 pt` for classic editorial balance across physical A4 prints (matching MDPI *Cancers* and SpringerOpen *EJNMMI Research*), while slightly tightening Abstract card bottom slack so `1. Introduction` retains its full presence on Page 1.
+
 ## [1.3.0] - 2026-12-11
 
 ### Changed
